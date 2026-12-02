@@ -11,6 +11,12 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+## [v1.13.0] — 2026-12-02
+
+### Added
+
+- **Dashboard** — the trend card has a Savings view, as on the web app: the toggle is now Expenses | Incomes | Savings ("Risparmi"). Savings shows each month's Monthly Savings — the Monthly Spendable minus that month's Discretionary Expenses — as one bar per month over the card's From/To range: green above a zero line for a month that stayed under its Budget, red below it for a month that exceeded it, the zero line sitting where the data puts it. Pressing a bar shows the signed amount ("+€150.00", "-€100.00"). It is a Budget figure, not cash: a one-off Income never raises it and a Recurring Cost due in the month counts whether paid or not. The running month shows the figure so far and a future month the Budget it will have. The category pie keeps its two sides (web #135).
+
 ## [v1.12.0] — 2026-12-02
 
 ### Changed
@@ -363,3 +369,4 @@ build. Release builds talk to the production backend at budjetame.de.
 [v1.1.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.1.0
 [v1.0.1]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.0.0
+[v1.13.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.13.0
