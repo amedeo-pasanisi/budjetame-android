@@ -3,7 +3,6 @@ package com.budjetame.android.ui.recurringcosts
 import com.budjetame.android.R
 import com.budjetame.android.data.api.IntervalUnit
 import com.budjetame.android.data.api.RecurringCostDto
-import com.budjetame.android.data.api.RecurringDefinition
 import com.budjetame.android.ui.common.FieldErrors
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.amountFieldError
@@ -11,8 +10,9 @@ import com.budjetame.android.ui.common.amountFieldError
 /**
  * Presentation-only logic for the Recurring Costs screen and form (ticket
  * #22), ported from the web app's recurringCosts.ts + RecurringCostForm.tsx:
- * the interval display text, the interval-unit select labels, and the
- * next-due ordering. These are the
+ * the interval display text and the interval-unit select labels (the
+ * due-date ordering and the Due Month sections, shared by both sides, live
+ * in ui/recurring/DueMonthSections.kt). These are the
  * cheap spots where porting bugs hide, so they get direct JVM tests. The
  * reads are type-agnostic and
  * shared with the Recurring Incomes side (web issue #60, ADR-0011), exactly
@@ -100,16 +100,3 @@ fun validateRecurringCostForm(form: RecurringCostModalState): FieldErrors = buil
         put(RecurringCostFields.START_DATE, UiText.of(R.string.field_error_start_date))
     }
 }
-
-/**
- * Definitions ordered by next due date ascending, ties by name
- * case-insensitively — the one order the Recurring screen renders (the
- * backend list arrives sorted too; this keeps locally upserted rows in
- * place). One implementation serves both the Costs and the Incomes sides
- * through the RecurringDefinition fields the ordering reads (web issue
- * #60's shared `sortByNextDue`; the web's recurringIncomes.ts re-exports it).
- */
-fun <T : RecurringDefinition> sortByNextDue(definitions: List<T>): List<T> =
-    definitions.sortedWith(
-        compareBy<RecurringDefinition> { it.next_due_date ?: "" }.thenBy { it.name.lowercase() },
-    )

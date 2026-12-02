@@ -14,6 +14,7 @@ import com.budjetame.android.ui.common.FieldErrors
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.apiErrorMessage
 import com.budjetame.android.ui.common.parseAmountInput
+import com.budjetame.android.ui.recurring.sortByDueDate
 import com.budjetame.android.ui.undo.DeletedEntity
 import com.budjetame.android.ui.undo.UndoSink
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,8 +83,9 @@ data class RecurringCostModalState(
  * The Recurring Costs screen's state machine (ticket #22, extended for the
  * ledger-jump card shape by ticket #46), ported from the web app's
  * RecurringCostsScreen + RecurringCostForm (web issues #56/#58): the list
- * of definitions sorted by next due date — each row naming the amount, the
- * interval, the next due date, the next Unpaid Occurrence date, and the
+ * of definitions in the due-date order (the oldest Unpaid Occurrence's
+ * date, then the name — the order the Due Month sections read, web issue
+ * #134) — each row naming the amount, the interval, that date, and the
  * red "N unpaid" Backlog badge (the one Backlog signal, web ADR-0025 /
  * ticket #45) — plus create/edit/delete in a modal, with
  * the names unique case-insensitively (409 → the web's exact message).
@@ -247,7 +249,7 @@ class RecurringCostsViewModel(
                 val frozen = recurringCosts.freezeRecurringCost(cost.id)
                 _uiState.update { state ->
                     state.copy(
-                        costs = sortByNextDue(
+                        costs = sortByDueDate(
                             state.costs.map { if (it.id == frozen.id) frozen else it },
                         ),
                         modal = null,
@@ -287,7 +289,7 @@ class RecurringCostsViewModel(
                 val unfrozen = recurringCosts.unfreezeRecurringCost(cost.id)
                 _uiState.update { state ->
                     state.copy(
-                        costs = sortByNextDue(
+                        costs = sortByDueDate(
                             state.costs.map { if (it.id == unfrozen.id) unfrozen else it },
                         ),
                         modal = null,
@@ -402,11 +404,11 @@ class RecurringCostsViewModel(
                 val created = recurringCosts.createRecurringCost(draftOf(modal))
                 _uiState.update { state ->
                     state.copy(
-                        // In place: the next-due order is the screen's one
-                        // order (web sortByNextDue), so an upsert re-sorts.
+                        // In place: the due-date order is the screen's one
+                        // order (web sortByDueDate), so an upsert re-sorts.
                         // The id-guard drops a duplicate when the write's
                         // own data-version bump refetched the list first.
-                        costs = sortByNextDue(
+                        costs = sortByDueDate(
                             state.costs.filterNot { it.id == created.id } + created,
                         ),
                         modal = null,
@@ -437,7 +439,7 @@ class RecurringCostsViewModel(
                 val saved = recurringCosts.updateRecurringCost(cost.id, draftOf(modal))
                 _uiState.update { state ->
                     state.copy(
-                        costs = sortByNextDue(
+                        costs = sortByDueDate(
                             state.costs.map { if (it.id == saved.id) saved else it },
                         ),
                         modal = null,
@@ -482,7 +484,7 @@ class RecurringCostsViewModel(
      */
     private suspend fun reload() {
         try {
-            val loaded = sortByNextDue(recurringCosts.fetchRecurringCosts(includeFrozen = true))
+            val loaded = sortByDueDate(recurringCosts.fetchRecurringCosts(includeFrozen = true))
             _uiState.update {
                 it.copy(costs = loaded, loadError = null, loading = false)
             }

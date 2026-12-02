@@ -11,6 +11,10 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Recurring** — both sides of the Recurring screen (Costs and Incomes) are now grouped into one section per Due Month, as on the web app: each active definition sits under a month header ("December 2026" / "Dicembre 2026") styled like the Wallets sections. A definition's Due Month is the month of its oldest unpaid, un-skipped Occurrence — past, current or future — so one that is months late appears once, under its oldest unpaid month, with its "N unpaid" badge, and one paid ahead sits under the first month still owed. Sections run oldest first; rows inside by that date, then by name. The card now shows that same date, as "due {date}" instead of "next due {date}", so header and card always agree. Frozen Recurring Incomes now sit in a collapsed "Frozen recurring incomes" block below the sections, like frozen Recurring Costs, and a frozen row reads "Every month · Frozen" (web #134).
+
 ## [v1.11.0] — 2026-11-26
 
 ### Added

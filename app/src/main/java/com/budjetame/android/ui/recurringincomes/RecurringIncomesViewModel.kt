@@ -18,7 +18,7 @@ import com.budjetame.android.ui.common.parseAmountInput
 import com.budjetame.android.ui.undo.DeletedEntity
 import com.budjetame.android.ui.undo.UndoSink
 import com.budjetame.android.ui.recurringcosts.parseIntervalValue
-import com.budjetame.android.ui.recurringcosts.sortByNextDue
+import com.budjetame.android.ui.recurring.sortByDueDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,9 +119,10 @@ fun validateRecurringIncomeForm(form: RecurringIncomeModalState): FieldErrors = 
 /**
  * The Recurring Incomes screen's state machine (ticket #23, extended for
  * the ledger-jump card shape by ticket #46), mirroring the Recurring Costs
- * side (web issue #60, ADR-0011): the list of definitions sorted by next
- * due date — each row naming the amount, the interval, the next due date,
- * the next Unpaid Occurrence date, and the red "N unpaid" Backlog badge
+ * side (web issue #60, ADR-0011): the list of definitions in the due-date
+ * order (the oldest Unpaid Occurrence's date, then the name — the order
+ * the Due Month sections read, web issue #134) — each row naming the
+ * amount, the interval, that date, and the red "N unpaid" Backlog badge
  * (the one Backlog signal, web ADR-0025 / ticket #45)
  * — plus create/edit/delete in a modal, with the names unique
  * case-insensitively (409 → the web's exact message).
@@ -285,7 +286,7 @@ class RecurringIncomesViewModel(
                 val frozen = recurringIncomes.freezeRecurringIncome(income.id)
                 _uiState.update { state ->
                     state.copy(
-                        incomes = sortByNextDue(
+                        incomes = sortByDueDate(
                             state.incomes.map { if (it.id == frozen.id) frozen else it },
                         ),
                         modal = null,
@@ -325,7 +326,7 @@ class RecurringIncomesViewModel(
                 val unfrozen = recurringIncomes.unfreezeRecurringIncome(income.id)
                 _uiState.update { state ->
                     state.copy(
-                        incomes = sortByNextDue(
+                        incomes = sortByDueDate(
                             state.incomes.map { if (it.id == unfrozen.id) unfrozen else it },
                         ),
                         modal = null,
@@ -442,11 +443,11 @@ class RecurringIncomesViewModel(
                 val created = recurringIncomes.createRecurringIncome(draftOf(modal))
                 _uiState.update { state ->
                     state.copy(
-                        // In place: the next-due order is the screen's one
-                        // order (web sortByNextDue), so an upsert re-sorts.
+                        // In place: the due-date order is the screen's one
+                        // order (web sortByDueDate), so an upsert re-sorts.
                         // The id-guard drops a duplicate when the write's
                         // own data-version bump refetched the list first.
-                        incomes = sortByNextDue(
+                        incomes = sortByDueDate(
                             state.incomes.filterNot { it.id == created.id } + created,
                         ),
                         modal = null,
@@ -477,7 +478,7 @@ class RecurringIncomesViewModel(
                 val saved = recurringIncomes.updateRecurringIncome(income.id, draftOf(modal))
                 _uiState.update { state ->
                     state.copy(
-                        incomes = sortByNextDue(
+                        incomes = sortByDueDate(
                             state.incomes.map { if (it.id == saved.id) saved else it },
                         ),
                         modal = null,
@@ -521,7 +522,7 @@ class RecurringIncomesViewModel(
      */
     private suspend fun reload() {
         try {
-            val loaded = sortByNextDue(recurringIncomes.fetchRecurringIncomes(includeFrozen = true))
+            val loaded = sortByDueDate(recurringIncomes.fetchRecurringIncomes(includeFrozen = true))
             _uiState.update {
                 it.copy(incomes = loaded, loadError = null, loading = false)
             }

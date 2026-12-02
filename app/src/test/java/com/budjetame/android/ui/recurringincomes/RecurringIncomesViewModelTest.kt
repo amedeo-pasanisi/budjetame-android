@@ -378,14 +378,16 @@ class RecurringIncomesViewModelTest {
     private fun occurrenceCalls(): List<RecordedCall> =
         calls.toList().filter { it.path.contains("/occurrences") }
 
-    // --- Load: the next-due order with the derived state intact ---
+    // --- Load: the due-date order with the derived state intact ---
 
     @Test
-    fun `the list loads ordered by next due date with the backlog state`() = runBlocking {
+    fun `the list loads ordered by the oldest unpaid occurrence with the backlog state`() = runBlocking {
         seed(
-            // Deliberately out of next-due order: the screen renders sorted.
-            incomeDto(1, "Salary", amount = "2500.00", nextDue = "2026-09-01", nextUnpaid = "2026-09-01"),
-            incomeDto(2, "Freelance", amount = "300.00", nextDue = "2026-08-15", nextUnpaid = "2026-08-01", backlog = 1),
+            // The server's next-due order. The screen's one order reads the
+            // oldest Unpaid Occurrence instead (web issue #134): Salary is
+            // received ahead, Freelance is late, so Freelance comes first.
+            incomeDto(1, "Salary", amount = "2500.00", nextDue = "2026-09-01", nextUnpaid = "2026-10-01"),
+            incomeDto(2, "Freelance", amount = "300.00", nextDue = "2026-09-15", nextUnpaid = "2026-08-15", backlog = 1),
         )
         createViewModel()
         awaitLoaded()
@@ -395,8 +397,8 @@ class RecurringIncomesViewModelTest {
         val freelance = incomes.first { it.id == 2 }
         assertEquals(1, freelance.backlog_count)
         // The row's data is the API's derived state, never computed locally.
-        assertEquals("2026-08-15", freelance.next_due_date)
-        assertEquals("2026-08-01", freelance.next_unpaid_occurrence_date)
+        assertEquals("2026-09-15", freelance.next_due_date)
+        assertEquals("2026-08-15", freelance.next_unpaid_occurrence_date)
         assertFalse(viewModel.uiState.value.loading)
     }
 

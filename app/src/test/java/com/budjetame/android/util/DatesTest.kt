@@ -55,6 +55,15 @@ class DatesTest {
     }
 
     @Test
+    fun `a Due Month header reads the full month and the year, capitalised in every locale`() {
+        assertEquals("December 2026", Dates.dueMonthLabel("2026-12", Locale.US))
+        // Italian writes month names lowercase; a section header opens
+        // with a capital letter like the other section headers.
+        assertEquals("Dicembre 2026", Dates.dueMonthLabel("2026-12", Locale.ITALY))
+        assertEquals("Ottobre 2027", Dates.dueMonthLabel("2027-10", Locale.ITALY))
+    }
+
+    @Test
     fun `ledger dates stay ISO under en and localize under it`() {
         assertEquals("2026-08-23", Dates.ledgerDate("2026-08-23", Locale.US))
         assertEquals("23 ago 2026", Dates.ledgerDate("2026-08-23", Locale.ITALY))

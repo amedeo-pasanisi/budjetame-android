@@ -7,8 +7,12 @@
     <string name="recurring_side_costs">Costs</string>
     <string name="recurring_side_incomes">Incomes</string>
 
-    <!-- The list rows: "<interval> · next due <date>" and the Backlog badge. -->
-    <string name="recurring_next_due">%1$s · next due %2$s</string>
+    <!-- The list rows: "<interval> · due <date>" (the date of the oldest
+         Unpaid Occurrence, the one that places the row in its Due Month
+         section) and the Backlog badge. -->
+    <string name="recurring_due">%1$s · due %2$s</string>
+    <!-- A frozen row has no Due Month and no date: "<interval> · Frozen". -->
+    <string name="recurring_frozen_line">%1$s · Frozen</string>
     <plurals name="recurring_unpaid">
         <item quantity="one">%1$d unpaid</item>
         <item quantity="other">%1$d unpaid</item>

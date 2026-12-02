@@ -45,6 +45,20 @@ object Dates {
         YearMonth.parse(isoMonth).format(DateTimeFormatter.ofPattern("MMM yyyy", locale))
 
     /**
+     * An API month string ("2026-12") as a Due Month section header (web
+     * issue #134): the full month name, always with the year — "December
+     * 2026" under `en`, "Dicembre 2026" under `it`. It opens with a capital
+     * letter in every locale, like the other section headers: Italian
+     * writes month names lowercase. A value that is not an ISO month is
+     * shown as it is.
+     */
+    fun dueMonthLabel(isoMonth: String, locale: Locale = Locale.US): String {
+        val month = runCatching { YearMonth.parse(isoMonth) }.getOrNull() ?: return isoMonth
+        return month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+            .replaceFirstChar { it.titlecase(locale) }
+    }
+
+    /**
      * "2026-08" → "Aug", a trend bar's label; a January bar also carries
      * the year ("Jan '26") so long ranges stay readable — the web app's
      * `formatShortMonth`. Under `it`: "ago", "gen '26".

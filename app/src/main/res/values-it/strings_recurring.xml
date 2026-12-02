@@ -3,7 +3,8 @@
     <string name="recurring_side_costs">Uscite</string>
     <string name="recurring_side_incomes">Entrate</string>
 
-    <string name="recurring_next_due">%1$s · prossima scadenza %2$s</string>
+    <string name="recurring_due">%1$s · scadenza %2$s</string>
+    <string name="recurring_frozen_line">%1$s · Congelato</string>
     <plurals name="recurring_unpaid">
         <item quantity="one">%1$d non pagata</item>
         <item quantity="other">%1$d non pagate</item>

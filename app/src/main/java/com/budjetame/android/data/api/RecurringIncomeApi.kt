@@ -41,8 +41,8 @@ data class RecurringIncomeDto(
     val interval_value: Int,
     val interval_unit: IntervalUnit,
     val start_date: String,
-    override val next_due_date: String?,
-    val next_unpaid_occurrence_date: String?,
+    val next_due_date: String?,
+    override val next_unpaid_occurrence_date: String?,
     val backlog_count: Int = 0,
     val frozen: Boolean = false,
     /** The day the definition was frozen (web ADR-0028); null while
@@ -89,7 +89,9 @@ data class RecurringIncomeUpdateRequest(
 
 /**
  * Recurring Incomes resource (web issue #60): the list, sorted by next due
- * date ascending (ties by name) — the one order the Recurring screen needs —
+ * date ascending (ties by name) — the Recurring screen re-orders it by the
+ * oldest Unpaid Occurrence's date for its Due Month sections (web issue
+ * #134) —
  * the create/edit/freeze writes, the delete of a frozen definition with no
  * linked Transaction and its undo (web ADR-0034: a delete never severs a
  * link), and the Occurrences read and its per-Occurrence skip write (web

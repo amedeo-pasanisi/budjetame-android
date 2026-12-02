@@ -1,15 +1,14 @@
 package com.budjetame.android.ui.recurringcosts
 
 import com.budjetame.android.data.api.IntervalUnit
-import com.budjetame.android.data.api.RecurringCostDto
 import com.budjetame.android.ui.common.english
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Pure JVM tests for the Recurring Costs form/screen logic (ticket #22):
- * the interval text, the interval-unit select labels (singular when N is 1),
- * the ordering, and the form gates —
+ * the interval text, the interval-unit select labels (singular when N is 1)
+ * and the form gates —
  * ported from the web app's recurringCosts.ts and RecurringCostForm.tsx.
  * The skip-button label is gone with the card button (web ADR-0026).
  * The due-date override is gone (ADR-0024): no helper shapes one anymore. */
@@ -58,29 +57,4 @@ class RecurringCostFormModelTest {
         // rejects it with a Field Error.
         assertEquals(-1, parseIntervalValue("-1"))
     }
-
-    @Test
-    fun `definitions order by next due date ascending with case-insensitive name ties`() {
-        val seeded = listOf(
-            cost(1, "Rent", "2026-09-01"),
-            cost(2, "Netflix", "2026-08-15"),
-            cost(3, "Gym", "2026-08-15"),
-            cost(4, "gym", "2026-08-15"),
-        )
-        val sorted = sortByNextDue(seeded)
-        assertEquals(listOf(3, 4, 2, 1), sorted.map { it.id })
-    }
-
-    private fun cost(id: Int, name: String, nextDue: String) = RecurringCostDto(
-        id = id,
-        name = name,
-        amount = "10.00",
-        interval_value = 1,
-        interval_unit = IntervalUnit.MONTHS,
-        // Every definition always carries a start date (ADR-0024).
-        start_date = "2026-08-01",
-        next_due_date = nextDue,
-        next_unpaid_occurrence_date = nextDue,
-        created_at = "2026-08-01T10:00:00Z",
-    )
 }

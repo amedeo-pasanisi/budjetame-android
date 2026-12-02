@@ -43,6 +43,8 @@ import com.budjetame.android.ui.common.LocalDisplayLocale
 import com.budjetame.android.ui.common.MessageBody
 import com.budjetame.android.ui.common.RowEditButton
 import com.budjetame.android.ui.common.resolve
+import com.budjetame.android.ui.recurring.DueMonthHeader
+import com.budjetame.android.ui.recurring.dueMonthSections
 import com.budjetame.android.ui.recurringcosts.intervalText
 import com.budjetame.android.ui.theme.Slate500
 import com.budjetame.android.ui.theme.Slate600
@@ -58,17 +60,19 @@ private val RED_700 = Color(0xFFB91C1C)
 
 /**
  * The Recurring Incomes side of the Recurring tab (ticket #23, web issue
- * #60), mirroring the Costs side (ADR-0011): every Recurring Income sorted
- * by next due date, each row showing the name, the amount, the interval,
- * and the next due date, plus the red "N unpaid"
+ * #60), mirroring the Costs side (ADR-0011): the active Recurring Incomes
+ * grouped into one section per Due Month (web issue #134) — the month of
+ * each one's oldest Unpaid, un-Skipped Occurrence, oldest month first —
+ * each row showing the name, the amount, the interval, and that
+ * Occurrence's date ("due {date}"), plus the red "N unpaid"
  * Backlog badge — the one Backlog signal (web ADR-0025, ticket #45):
  * the Overdue mark and the summary line repeated the same fact in two
  * words, so they are gone.
  *
  * Row structure (web ADR-0026, ticket #46), mirroring the Costs side: like
  * the Wallets rows (ADR-0004 anatomy), a row is a tap surface with a
- * sibling trailing ✎ inside one card. The tap surface (name, amount, next
- * due, badge) sends the ledger jump: the shell opens the Transactions tab
+ * sibling trailing ✎ inside one card. The tap surface (name, amount, due
+ * date, badge) sends the ledger jump: the shell opens the Transactions tab
  * pre-filtered to this definition's linked Transactions — the card
  * Skip/Un-skip button is gone with the backend endpoint it pressed. The ✎
  * button opens the edit modal — whose Occurrences section carries the
@@ -168,21 +172,35 @@ private fun RecurringIncomesList(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
     ) {
-        items(state.incomes, key = { it.id }) { income ->
-            RecurringIncomeRow(
-                income = income,
-                onLedgerJump = { onLedgerJump(LedgerJump.RecurringIncome(income.id)) },
-                onEdit = { viewModel.openEdit(income) },
-            )
+        // One section per Due Month (web issue #134), oldest month first.
+        dueMonthSections(state.activeIncomes).forEach { section ->
+            item(key = "month-${section.month}") { DueMonthHeader(section.month) }
+            items(section.items, key = { it.id }) { income ->
+                RecurringIncomeRow(
+                    income = income,
+                    onLedgerJump = { onLedgerJump(LedgerJump.RecurringIncome(income.id)) },
+                    onEdit = { viewModel.openEdit(income) },
+                )
+            }
+        }
+        if (state.frozenIncomes.isNotEmpty()) {
+            item(key = "frozen") {
+                FrozenSection(
+                    frozenIncomes = state.frozenIncomes,
+                    expanded = state.frozenExpanded,
+                    onToggle = viewModel::toggleFrozenExpanded,
+                    onEdit = { viewModel.openEdit(it) },
+                )
+            }
         }
     }
 }
 
 /**
  * One Recurring Income row (web ADR-0026 anatomy, ticket #46), mirroring
- * the Costs side: the card's main tap surface — name, interval · next due
+ * the Costs side: the card's main tap surface — name, interval · due
  * date and the red "N unpaid" Backlog badge, plus the amount — sends the
  * ledger jump: the Transactions tab opens pre-filtered to this definition's
  * linked Transactions, the previous filters and search reset by the jump
@@ -231,12 +249,17 @@ private fun RecurringIncomeRow(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    val interval = intervalText(income.interval_value, income.interval_unit).resolve()
+                    // The date that places the card in its Due Month
+                    // section, so header and card agree. A frozen
+                    // definition has neither: its line reads "Frozen".
+                    val dueDate = income.next_unpaid_occurrence_date
                     Text(
-                        text = stringResource(
-                            R.string.recurring_next_due,
-                            intervalText(income.interval_value, income.interval_unit).resolve(),
-                            income.next_due_date?.let { Dates.ledgerDate(it, locale) } ?: "—",
-                        ),
+                        text = if (dueDate == null) {
+                            stringResource(R.string.recurring_frozen_line, interval)
+                        } else {
+                            stringResource(R.string.recurring_due, interval, Dates.ledgerDate(dueDate, locale))
+                        },
                         // The web subtitle type: text-xs text-slate-500 (ticket #44).
                         fontSize = 12.sp,
                         color = Slate500,
