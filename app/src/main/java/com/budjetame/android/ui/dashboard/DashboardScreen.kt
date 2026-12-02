@@ -419,6 +419,12 @@ private fun <K> KindToggle(
                 selected = option == selected,
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                // Three options leave no room for the selected check
+                // beside the label on a narrow phone: the highlight alone
+                // marks the active one there.
+                icon = {
+                    if (options.size <= 2) SegmentedButtonDefaults.Icon(active = option == selected)
+                },
                 label = { Text(stringResource(label), maxLines = 1) },
             )
         }
