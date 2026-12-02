@@ -167,9 +167,8 @@ class DashboardViewModelTest {
                 else jsonResponse(200, json.encodeToString(recurringIncomes.toList()))
             }
 
-            method == "GET" &&
-                (path == "/api/dashboard/expense-trend" || path == "/api/dashboard/income-trend") -> {
-                val kind = if (path == "/api/dashboard/expense-trend") "expense" else "income"
+            method == "GET" && path in trendPaths -> {
+                val kind = path.removeSuffix("-trend").substringAfterLast('/')
                 // A gated range simulates a slow response: the test moves
                 // the pickers before it arrives.
                 heldTrends["$kind:$from:$to"]?.await(5, TimeUnit.SECONDS)
@@ -262,7 +261,15 @@ class DashboardViewModelTest {
         created_at = "2026-08-01T10:00:00Z",
     )
 
-    /** The fake of the two trend endpoints: one bucket per month in the
+    /** The three trend endpoints, one per trend view (web issue #135 added
+     * savings-trend). */
+    private val trendPaths = setOf(
+        "/api/dashboard/expense-trend",
+        "/api/dashboard/income-trend",
+        "/api/dashboard/savings-trend",
+    )
+
+    /** The fake of the trend endpoints: one bucket per month in the
      * inclusive range, oldest first, zero-filled unless overridden (the
      * real endpoint's guarantee, T12/US28). */
     private fun trendFor(kind: String, from: String, to: String): TrendDto {
@@ -282,14 +289,14 @@ class DashboardViewModelTest {
     /** The trend wire calls as (kind, from, to) triples, in request order. */
     private fun trendCalls(): List<Triple<String, String, String>> =
         calls.mapNotNull { call ->
-            when (call.path) {
-                "/api/dashboard/expense-trend", "/api/dashboard/income-trend" -> Triple(
+            if (call.path in trendPaths) {
+                Triple(
                     call.path.removeSuffix("-trend").substringAfterLast('/'),
                     call.from.orEmpty(),
                     call.to.orEmpty(),
                 )
-
-                else -> null
+            } else {
+                null
             }
         }
 
@@ -714,6 +721,30 @@ class DashboardViewModelTest {
             listOf(
                 Triple("expense", "2026-03", "2026-08"),
                 Triple("income", "2026-03", "2026-08"),
+            ),
+            trendCalls(),
+        )
+    }
+
+    @Test
+    fun `the savings view hits its own endpoint and keeps the signed amounts raw`() = runBlocking {
+        // Web issue #135: Monthly Savings per month — under Budget in
+        // March, over it in April; the sign arrives as the server sent it.
+        trendAmounts["savings:2026-03"] = "150.00"
+        trendAmounts["savings:2026-04"] = "-100.00"
+        createViewModel()
+        awaitDashboard()
+
+        viewModel.onTrendKindChange(TrendKind.SAVINGS)
+        awaitState { it.trend?.kind == TrendKind.SAVINGS && it.trendInSync }
+
+        val trend = requireNotNull(viewModel.uiState.value.trend)
+        assertEquals("150.00", trend.data.months.first { it.month == "2026-03" }.amount)
+        assertEquals("-100.00", trend.data.months.first { it.month == "2026-04" }.amount)
+        assertEquals(
+            listOf(
+                Triple("expense", "2026-03", "2026-08"),
+                Triple("savings", "2026-03", "2026-08"),
             ),
             trendCalls(),
         )

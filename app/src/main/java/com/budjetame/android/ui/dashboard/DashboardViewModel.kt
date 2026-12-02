@@ -32,8 +32,10 @@ enum class PieSide { EXPENSE, INCOME }
  * app's DashboardScreen: Net Worth plus the reference month's category pie
  * — the pie card owns its month picker and its Expenses/Incomes toggle
  * (web parity), one summary response serving the toggle's two pies — the
- * monthly trend chart with its own Expenses/Incomes toggle over a
- * user-picked From/To month range (T12, US28); and the Budget card — the
+ * monthly trend chart with its own Expenses/Incomes/Savings toggle (web
+ * issue #135: Savings is each month's Monthly Savings, served signed by
+ * its own endpoint) over a user-picked From/To month range (T12, US28);
+ * and the Budget card — the
  * current Europe/Rome month's Monthly Spendable, Daily Allowance, Spendable
  * Today, and Remaining Monthly Spendable, rendered raw from
  * GET /dashboard/budget (negative Spendable Today is the card's job to

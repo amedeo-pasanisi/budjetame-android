@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,10 +62,15 @@ class TrendChartTest {
      * index 1 and 4 are zero months, index 2 is the tallest bar. */
     private val amounts = listOf("42.50", "0.00", "120.00", "3.00", "0.00", "7.25")
 
+    /** The Savings view's Monthly Savings for the same six months (web
+     * issue #135): index 0 is the largest month under Budget, index 1 the
+     * largest over it, index 2 a month of exactly €0. */
+    private val savingsAmounts = listOf("150.00", "-100.00", "0.00", "20.00", "-5.00", "60.00")
+
     private lateinit var dashboard: TrendFixtureGateway
 
-    private fun launchDashboard() {
-        dashboard = TrendFixtureGateway(amounts)
+    private fun launchDashboard(savings: List<String> = savingsAmounts) {
+        dashboard = TrendFixtureGateway(amounts, savings)
         composeRule.setContent {
             DashboardScreen(
                 dashboard = dashboard,
@@ -192,6 +198,72 @@ class TrendChartTest {
         composeRule.onNodeWithText("€120.00").assertDoesNotExist()
     }
 
+    /** Switches the trend card to its Savings view and waits for the
+     * signed chart. */
+    private fun showSavings() {
+        bringTrendChartIntoView()
+        composeRule.onNodeWithText("Savings").performClick()
+        composeRule.waitUntil(5_000) { dashboard.fetchedKind == TrendKind.SAVINGS }
+        composeRule.waitForIdle()
+        bringTrendChartIntoView()
+    }
+
+    @Test
+    fun the_savings_view_shows_signed_chips() {
+        launchDashboard()
+        showSavings()
+        composeRule.onNodeWithText("Savings Trend", substring = true).assertExists()
+
+        // A month under its Budget reads with a plus sign…
+        pressColumn(0)
+        composeRule.onNodeWithText("+€150.00").assertIsDisplayed()
+        release()
+        composeRule.onNodeWithText("+€150.00").assertDoesNotExist()
+
+        // …and a month of exactly €0 with none.
+        pressColumn(2)
+        composeRule.onNodeWithText("€0.00").assertIsDisplayed()
+        release()
+    }
+
+    @Test
+    fun a_bar_below_the_zero_line_keeps_its_chip_inside_the_chart() {
+        launchDashboard()
+        showSavings()
+
+        pressColumn(1)
+        composeRule.onNodeWithText("-€100.00").assertIsDisplayed()
+        // The bar hangs below the zero line (150 of the scale's 250 down
+        // the plot), so its chip floats above that line: inside the plot,
+        // clear of the month labels under it.
+        val chart = chartNode().fetchSemanticsNode().boundsInRoot
+        val chip = composeRule.onNodeWithTag("trend-value-chip").fetchSemanticsNode().boundsInRoot
+        val zeroLine = px(chartTopPad + chartPlotHeight * 150f / 250f)
+        assertTrue("chip should start inside the chart, got top=${chip.top - chart.top}", chip.top >= chart.top)
+        assertTrue(
+            "chip should sit above the zero line, got bottom=${chip.bottom - chart.top}",
+            chip.bottom - chart.top <= zeroLine,
+        )
+
+        release()
+        composeRule.onNodeWithTag("trend-value-chip").assertDoesNotExist()
+    }
+
+    @Test
+    fun the_savings_empty_state_shows_only_when_every_month_is_zero() {
+        launchDashboard(savings = List(6) { "0.00" })
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("trend-chart").fetchSemanticsNodes().isNotEmpty()
+        }
+        bringTrendChartIntoView()
+        composeRule.onNodeWithText("Savings").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("No budget activity between", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("trend-chart").assertDoesNotExist()
+    }
+
     @Test
     fun pressing_outside_the_columns_shows_no_chip() {
         launchDashboard()
@@ -209,11 +281,14 @@ class TrendChartTest {
 /** The in-memory dashboard for the chart tests: a loaded summary and
  * budget (no €0.00 texts elsewhere on screen, so the zero stub's chip is
  * unambiguous) and a trend whose six default-range months carry the test's
- * amounts in range order. It also serves the two Recurring lists the
+ * amounts in range order — the Savings view its own signed ones. It also serves the two Recurring lists the
  * Budget card's hide rule reads — one definition on the costs side keeps
  * the card visible (its own rules are not under test here). */
-private class TrendFixtureGateway(private val amounts: List<String>) :
-    DashboardGateway, RecurringCostGateway, RecurringIncomeGateway {
+private class TrendFixtureGateway(
+    private val amounts: List<String>,
+    private val savingsAmounts: List<String>,
+) : DashboardGateway, RecurringCostGateway, RecurringIncomeGateway {
+    @Volatile var fetchedKind: TrendKind? = null
     var fetchedFrom: String? = null
     var fetchedTo: String? = null
 
@@ -228,8 +303,10 @@ private class TrendFixtureGateway(private val amounts: List<String>) :
         )
 
     override suspend fun fetchTrend(kind: TrendKind, fromMonth: String, toMonth: String): TrendDto {
+        fetchedKind = kind
         fetchedFrom = fromMonth
         fetchedTo = toMonth
+        val amounts = if (kind == TrendKind.SAVINGS) savingsAmounts else amounts
         val months = generateSequence(YearMonth.parse(fromMonth)) { it.plusMonths(1) }
             .takeWhile { !it.isAfter(YearMonth.parse(toMonth)) }
             .mapIndexed { index, month ->
