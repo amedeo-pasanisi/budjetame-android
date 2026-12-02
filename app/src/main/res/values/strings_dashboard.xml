@@ -15,12 +15,15 @@
     <string name="dashboard_budget_left_month">%1$s left this month</string>
     <string name="dashboard_kind_expenses">Expenses</string>
     <string name="dashboard_kind_incomes">Incomes</string>
+    <string name="dashboard_kind_savings">Savings</string>
     <string name="dashboard_pie_title_expenses">%1$s · Expenses by Category</string>
     <string name="dashboard_pie_title_incomes">%1$s · Incomes by Category</string>
     <string name="dashboard_pie_no_expenses">No expenses recorded in %1$s.</string>
     <string name="dashboard_pie_no_incomes">No incomes recorded in %1$s.</string>
     <string name="dashboard_trend_title_expenses">Expenses Trend · %1$s – %2$s</string>
     <string name="dashboard_trend_title_incomes">Incomes Trend · %1$s – %2$s</string>
+    <string name="dashboard_trend_title_savings">Savings Trend · %1$s – %2$s</string>
+    <string name="dashboard_trend_no_savings">No budget activity between %1$s and %2$s.</string>
     <string name="dashboard_trend_no_expenses">No expenses recorded between %1$s and %2$s.</string>
     <string name="dashboard_trend_no_incomes">No incomes recorded between %1$s and %2$s.</string>
     <string name="dashboard_trend_from">From</string>

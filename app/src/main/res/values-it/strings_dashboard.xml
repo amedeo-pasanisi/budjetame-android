@@ -12,12 +12,15 @@
     <string name="dashboard_budget_left_month">%1$s rimanenti questo mese</string>
     <string name="dashboard_kind_expenses">Spese</string>
     <string name="dashboard_kind_incomes">Entrate</string>
+    <string name="dashboard_kind_savings">Risparmi</string>
     <string name="dashboard_pie_title_expenses">%1$s · Spese per Categoria</string>
     <string name="dashboard_pie_title_incomes">%1$s · Entrate per Categoria</string>
     <string name="dashboard_pie_no_expenses">Nessuna spesa registrata a %1$s.</string>
     <string name="dashboard_pie_no_incomes">Nessuna entrata registrata a %1$s.</string>
     <string name="dashboard_trend_title_expenses">Spese · %1$s – %2$s</string>
     <string name="dashboard_trend_title_incomes">Entrate · %1$s – %2$s</string>
+    <string name="dashboard_trend_title_savings">Risparmi · %1$s – %2$s</string>
+    <string name="dashboard_trend_no_savings">Nessuna attività di budget tra %1$s e %2$s.</string>
     <string name="dashboard_trend_no_expenses">Nessuna spesa tra %1$s e %2$s.</string>
     <string name="dashboard_trend_no_incomes">Nessuna entrata tra %1$s e %2$s.</string>
     <string name="dashboard_trend_from">Da</string>

@@ -1,5 +1,9 @@
 package com.budjetame.android.ui.dashboard
 
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+
 /**
  * The monthly trend plot's geometry in pixels — one shared description of
  * where bars, gridlines and columns sit, so drawing, month labels, and the
@@ -76,11 +80,75 @@ internal class TrendChartGeometry(
     }
 }
 
+/** One bar's vertical extent, px: its top edge and its height. */
+internal data class TrendBar(val top: Float, val height: Float)
+
+/**
+ * The plot's vertical scale in pixels (web issue #135). The Expenses and
+ * Incomes views only ever draw upwards from a baseline at the plot's
+ * bottom; the Savings view's Monthly Savings are signed, so its bars rise
+ * above a zero line and hang below it. One rule serves all three: the
+ * scale runs from the smallest value (or 0) to the largest (or 0), and the
+ * zero line sits where that puts it — at the bottom while nothing is
+ * negative, at the top when nothing is positive, never forced to the
+ * middle, so a range of months well under their Budget and one barely
+ * over it does not waste half the plot on that one.
+ */
+internal class TrendChartScale(
+    /** The bars' values, euros; negative only in the Savings view. */
+    values: List<Float>,
+    /** The plot's top edge, px. */
+    private val plotTop: Float,
+    /** The plot's height, px. */
+    private val plotHeight: Float,
+    /** The least height of a non-zero bar, px, so a few cents still show. */
+    private val minBarHeight: Float = 0f,
+) {
+    private val top: Float
+    private val bottom: Float
+
+    init {
+        val highest = maxOf(values.maxOrNull() ?: 0f, 0f)
+        val lowest = minOf(values.minOrNull() ?: 0f, 0f)
+        // Never scale to less than one euro on a one-sided range, so an
+        // all-zero range still has a plot and cents do not fill the chart.
+        top = if (lowest == 0f) maxOf(highest, 1f) else highest
+        bottom = if (lowest != 0f && highest == 0f) minOf(lowest, -1f) else lowest
+    }
+
+    /** The y of [value], px. */
+    fun y(value: Float): Float = plotTop + (top - value) / (top - bottom) * plotHeight
+
+    /** The y of the zero line, px — the bars' baseline. */
+    val zeroY: Float get() = y(0f)
+
+    /** The values the gridlines sit at, lowest first: 0 and every step of
+     * a quarter of the scale's larger side that falls inside the scale. */
+    val ticks: List<Float> = run {
+        val step = maxOf(top, -bottom) / 4f
+        val first = ceil(bottom / step).toInt()
+        val last = floor(top / step).toInt()
+        (first..last).map { k -> if (k == 0) 0f else k * step }
+    }
+
+    /** The bar for [value]: from the zero line up to the value when
+     * positive, from the zero line down to it when negative. A zero value
+     * has no bar (height 0); any other is at least [minBarHeight] high,
+     * growing away from the zero line. */
+    fun bar(value: Float): TrendBar {
+        if (value == 0f) return TrendBar(top = zeroY, height = 0f)
+        val height = maxOf(abs(y(value) - zeroY), minBarHeight)
+        return TrendBar(top = if (value > 0f) zeroY - height else zeroY, height = height)
+    }
+}
+
 /**
  * The pressed bar's value chip top edge (ticket #42): the chip floats
  * [chipGapPx] above the bar's top — and never above the chart's top edge,
- * so a near-full-height bar's chip stays inside the chart. In content
- * pixels, whose y = 0 is the chart's top edge.
+ * so a near-full-height bar's chip stays inside the chart. A Savings bar
+ * hanging below the zero line has its top on that line, so its chip floats
+ * above the zero line: inside the chart, clear of the month labels. In
+ * content pixels, whose y = 0 is the chart's top edge.
  */
 internal fun chipTopForBar(topOfBarPx: Float, chipHeightPx: Float, chipGapPx: Float): Float =
     (topOfBarPx - chipGapPx - chipHeightPx).coerceAtLeast(0f)

@@ -89,7 +89,6 @@ import com.budjetame.android.util.Money
 import java.math.BigDecimal
 import java.time.YearMonth
 import kotlin.math.PI
-import kotlin.math.max
 import kotlin.math.round
 import kotlin.math.roundToInt
 
@@ -109,14 +108,46 @@ private val ChartLeftPad = 30.dp
 private val ChartTopPad = 20.dp
 private val BarLabelHeight = 16.dp
 private val ChartHeight = 150.dp
-private val BarColor = Color(0xFF4F46E5) // indigo-600
-private val BarSelectedColor = Color(0xFF4338CA) // indigo-700
+
+/** A non-zero bar is never thinner than this, so a few cents still show. */
+private val MinBarHeight = 2.dp
 
 /** The pressed bar's value chip floats this high above the bar's top. */
 private val ChipGap = 4.dp
 
-/** The Y axis gridlines at 0/¼/½/¾/1 of the tallest bar. */
-private val GridlineFractions = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+/** slate-400: the Savings view's solid zero line, darker than the dashed
+ * slate-200 gridlines. */
+private val ZeroLineColor = Color(0xFF94A3B8)
+
+/** A bar's fill at rest, and while pressed — the pressed fill is its
+ * chip's too. */
+private data class BarFill(val rest: Color, val pressed: Color)
+
+/** Expenses and Incomes keep the web app's indigo. */
+private val PlainBarFill = BarFill(rest = Color(0xFF4F46E5), pressed = Color(0xFF4338CA)) // indigo-600/700
+
+/** The Savings view colours by sign (web issue #135): green for a month
+ * under its Budget, red for a month over it. */
+private val UnderBudgetBarFill = BarFill(rest = Color(0xFF059669), pressed = Color(0xFF047857)) // emerald-600/700
+private val OverBudgetBarFill = BarFill(rest = Color(0xFFE11D48), pressed = Color(0xFFBE123C)) // rose-600/700
+
+/** A Savings month of exactly €0 is neither: it draws no bar, and its chip
+ * is neutral (slate-700). */
+private val EvenBarFill = BarFill(rest = Slate200, pressed = Color(0xFF334155))
+
+private fun barFill(signed: Boolean, value: Float): BarFill = when {
+    !signed -> PlainBarFill
+    value == 0f -> EvenBarFill
+    value < 0f -> OverBudgetBarFill
+    else -> UnderBudgetBarFill
+}
+
+/** A gridline's € label: whole euros, the sign ahead of the symbol. */
+private fun tickLabel(value: Float): String = when {
+    value == 0f -> "0"
+    value < 0f -> "-€${Math.round(-value)}"
+    else -> "€${Math.round(value)}"
+}
 
 /**
  * The Dashboard (tickets #17, #18): Net Worth front and center, the
@@ -124,8 +155,9 @@ private val GridlineFractions = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
  * Expenses/Incomes toggle (web parity — the donut card owns its month
  * selector), the Budget card — the current Europe/Rome month's frame from
  * GET /dashboard/budget, rendered raw — and the monthly trend chart with
- * its own Expenses/Incomes toggle over a user-picked From/To month range
- * (GET /dashboard/expense-trend and /dashboard/income-trend). Every number
+ * its own Expenses/Incomes/Savings toggle over a user-picked From/To month
+ * range (GET /dashboard/expense-trend, /dashboard/income-trend and
+ * /dashboard/savings-trend). Every number
  * comes from the API — the client only renders; the charts' geometry and
  * the month labels are the frontend's job (spec decision #14).
  */
@@ -358,28 +390,44 @@ private fun BudgetCard(
     }
 }
 
-/** The Expenses/Incomes side toggle shared by the pie and the trend cards:
- * a segmented control with the active side highlighted — the web app's
- * KindToggle. */
+/** The pie's sides, and the trend card's views, each with its toggle
+ * label: the trend adds Savings (web issue #135), which the pie cannot
+ * show — Monthly Savings is a difference, with no Categories to slice. */
+private val PieSideOptions = listOf(
+    PieSide.EXPENSE to R.string.dashboard_kind_expenses,
+    PieSide.INCOME to R.string.dashboard_kind_incomes,
+)
+private val TrendViewOptions = listOf(
+    TrendKind.EXPENSE to R.string.dashboard_kind_expenses,
+    TrendKind.INCOME to R.string.dashboard_kind_incomes,
+    TrendKind.SAVINGS to R.string.dashboard_kind_savings,
+)
+
+/** The toggle shared by the pie and the trend cards — Expenses | Incomes
+ * on the pie, plus Savings on the trend: a segmented control with the
+ * active option highlighted — the web app's KindToggle. */
 @Composable
-private fun ExpenseIncomeToggle(
-    expenseSelected: Boolean,
-    onSelect: (expenseSelected: Boolean) -> Unit,
+private fun <K> KindToggle(
+    options: List<Pair<K, Int>>,
+    selected: K,
+    onSelect: (K) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SingleChoiceSegmentedButtonRow(modifier = modifier) {
-        SegmentedButton(
-            selected = expenseSelected,
-            onClick = { onSelect(true) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-            label = { Text(stringResource(R.string.dashboard_kind_expenses)) },
-        )
-        SegmentedButton(
-            selected = !expenseSelected,
-            onClick = { onSelect(false) },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-            label = { Text(stringResource(R.string.dashboard_kind_incomes)) },
-        )
+        options.forEachIndexed { index, (option, label) ->
+            SegmentedButton(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                // Three options leave no room for the selected check
+                // beside the label on a narrow phone: the highlight alone
+                // marks the active one there.
+                icon = {
+                    if (options.size <= 2) SegmentedButtonDefaults.Icon(active = option == selected)
+                },
+                label = { Text(stringResource(label), maxLines = 1) },
+            )
+        }
     }
 }
 
@@ -418,11 +466,10 @@ private fun PieCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        ExpenseIncomeToggle(
-            expenseSelected = state.pieSide == PieSide.EXPENSE,
-            onSelect = { expense ->
-                viewModel.onPieSideChange(if (expense) PieSide.EXPENSE else PieSide.INCOME)
-            },
+        KindToggle(
+            options = PieSideOptions,
+            selected = state.pieSide,
+            onSelect = viewModel::onPieSideChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp),
@@ -586,12 +633,13 @@ private fun sliceColor(slice: CategorySliceDto): Color {
 }
 
 /**
- * The monthly trend card (T12, US28): the side toggle, the From/To month
- * range pickers (the web app's two month inputs), and the bar chart —
- * X months, Y totals, bucketed server-side in Europe/Rome. While a new
- * side/range's data is in flight, the loaded trend is still the old one's:
- * the title reads from the requested side and range but the chart only
- * renders when the loaded trend matches them.
+ * The monthly trend card (T12, US28): the view toggle — Expenses, Incomes
+ * or Savings (web issue #135: each month's Monthly Savings, signed) — the
+ * From/To month range pickers (the web app's two month inputs), and the
+ * bar chart — X months, Y totals, bucketed server-side in Europe/Rome.
+ * While a new view/range's data is in flight, the loaded trend is still
+ * the old one's: the title reads from the requested view and range but the
+ * chart only renders when the loaded trend matches them.
  */
 @Composable
 private fun TrendCard(
@@ -600,10 +648,10 @@ private fun TrendCard(
 ) {
     val locale = LocalDisplayLocale.current
     DashboardCard {
-        val title = if (state.trendKind == TrendKind.EXPENSE) {
-            R.string.dashboard_trend_title_expenses
-        } else {
-            R.string.dashboard_trend_title_incomes
+        val title = when (state.trendKind) {
+            TrendKind.EXPENSE -> R.string.dashboard_trend_title_expenses
+            TrendKind.INCOME -> R.string.dashboard_trend_title_incomes
+            TrendKind.SAVINGS -> R.string.dashboard_trend_title_savings
         }
         Text(
             // Only the closing month is uppercased, exactly as before.
@@ -616,11 +664,10 @@ private fun TrendCard(
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        ExpenseIncomeToggle(
-            expenseSelected = state.trendKind == TrendKind.EXPENSE,
-            onSelect = { expense ->
-                viewModel.onTrendKindChange(if (expense) TrendKind.EXPENSE else TrendKind.INCOME)
-            },
+        KindToggle(
+            options = TrendViewOptions,
+            selected = state.trendKind,
+            onSelect = viewModel::onTrendKindChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp),
@@ -652,10 +699,10 @@ private fun TrendCard(
 
             else -> {
                 val months = state.trend?.data?.months.orEmpty()
-                val empty = if (state.trendKind == TrendKind.EXPENSE) {
-                    R.string.dashboard_trend_no_expenses
-                } else {
-                    R.string.dashboard_trend_no_incomes
+                val empty = when (state.trendKind) {
+                    TrendKind.EXPENSE -> R.string.dashboard_trend_no_expenses
+                    TrendKind.INCOME -> R.string.dashboard_trend_no_incomes
+                    TrendKind.SAVINGS -> R.string.dashboard_trend_no_savings
                 }
                 if (months.all { BigDecimal(it.amount).compareTo(BigDecimal.ZERO) == 0 }) {
                     Text(
@@ -671,6 +718,7 @@ private fun TrendCard(
                 } else {
                     TrendChart(
                         months = months,
+                        signed = state.trendKind == TrendKind.SAVINGS,
                         modifier = Modifier.padding(top = 16.dp),
                     )
                 }
@@ -841,7 +889,13 @@ private fun MonthPickerDialog(
  * composition, not per frame. */
 private data class ChartLayout(
     val values: List<Float>,
-    val maxValue: Float,
+    /** The vertical scale: where the zero line, the gridlines and each
+     * bar sit — shared by the draw and the chip placement. */
+    val scale: TrendChartScale,
+    /** True in the Savings view: bars coloured by sign around a solid
+     * zero line, amounts shown with their sign. */
+    val signed: Boolean,
+    /** One label per `scale.ticks` entry. */
     val gridLabelLayouts: List<TextLayoutResult>,
     val monthLabelLayouts: List<TextLayoutResult>,
 )
@@ -851,6 +905,15 @@ private data class ChartLayout(
  * to the tallest, with a Y axis (gridlines + € labels) so the euro
  * magnitude is readable at a glance (T12 AC: X months, Y totals). Wide
  * ranges scroll horizontally so every month stays readable.
+ *
+ * The Savings view ([signed], web issue #135) draws signed bars: a solid
+ * zero line sits where the data puts it (TrendChartScale), a month under
+ * its Budget rises green above it and a month over it hangs red below it,
+ * and the chip carries the sign ("+€150.00", "-€100.00"). A bar below the
+ * zero line has its top on that line, so its chip floats above the zero
+ * line — inside the chart, clear of the month labels. Expenses and
+ * Incomes are never negative, so their zero line is the plot's bottom
+ * edge and they draw exactly as before.
  *
  * The plot always fills the card's inner width (ticket #40): the content
  * width is max(fixed geometry, available card width). A short range
@@ -868,26 +931,37 @@ private data class ChartLayout(
  * transparent column rects — floats the amount chip just above that bar
  * and darkens the bar, and lifting the finger hides the chip again, even
  * when it lifts over the bar; nothing persists after the release. Zero
- * months render as a light stub and read €0.00 the same way.
+ * months draw no bar and read €0.00 the same way.
  */
 @Composable
-private fun TrendChart(months: List<MonthBucketDto>, modifier: Modifier = Modifier) {
+private fun TrendChart(
+    months: List<MonthBucketDto>,
+    signed: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val locale = LocalDisplayLocale.current
     var pressed by remember(months) { mutableStateOf<Int?>(null) }
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val labelStyle = MaterialTheme.typography.labelSmall
     val axisLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val layout = remember(months, textMeasurer, density, locale) {
+    val layout = remember(months, signed, textMeasurer, density, locale) {
         val values = months.map { BigDecimal(it.amount).toFloat() }
-        val maxValue = max(values.maxOrNull() ?: 0f, 1f)
+        val scale = with(density) {
+            TrendChartScale(
+                values = values,
+                plotTop = ChartTopPad.toPx(),
+                plotHeight = (ChartHeight - ChartTopPad - BarLabelHeight).toPx(),
+                minBarHeight = MinBarHeight.toPx(),
+            )
+        }
         ChartLayout(
             values = values,
-            maxValue = maxValue,
-            gridLabelLayouts = GridlineFractions.map { fraction ->
-                val label = if (fraction == 0f) "0" else "€${Math.round(maxValue * fraction)}"
+            scale = scale,
+            signed = signed,
+            gridLabelLayouts = scale.ticks.map { tick ->
                 textMeasurer.measure(
-                    text = AnnotatedString(label),
+                    text = AnnotatedString(tickLabel(tick)),
                     style = labelStyle.copy(
                         fontSize = 8.sp,
                         color = axisLabelColor,
@@ -963,16 +1037,19 @@ private fun TrendChart(months: List<MonthBucketDto>, modifier: Modifier = Modifi
             pressed?.let { index ->
                 months.getOrNull(index)?.let { bucket ->
                     // The bar's top edge, from the same scale the draw
-                    // uses: value / maxValue of the plot height below the
-                    // top pad.
-                    val plotHeightPx =
-                        with(density) { (ChartHeight - ChartTopPad - BarLabelHeight).toPx() }
-                    val barTopPx = with(density) { ChartTopPad.toPx() } + plotHeightPx -
-                        layout.values[index] / layout.maxValue * plotHeightPx
+                    // uses — the zero line itself for a bar below it.
+                    val value = layout.values[index]
                     TrendValueChip(
-                        amount = Money.formatEuros(bucket.amount, locale),
+                        // Only the Savings view's amounts are signed, and
+                        // only they say so.
+                        amount = if (signed) {
+                            Money.formatSignedEuros(bucket.amount, locale)
+                        } else {
+                            Money.formatEuros(bucket.amount, locale)
+                        },
+                        color = barFill(signed, value).pressed,
                         barCenterPx = geometry.barCenter(index),
-                        barTopPx = barTopPx,
+                        barTopPx = layout.scale.bar(value).top,
                         chipGapPx = with(density) { ChipGap.toPx() },
                         contentWidthPx = with(density) { contentWidth.toPx() },
                     )
@@ -994,6 +1071,7 @@ private fun TrendChart(months: List<MonthBucketDto>, modifier: Modifier = Modifi
 @Composable
 private fun TrendValueChip(
     amount: String,
+    color: Color,
     barCenterPx: Float,
     barTopPx: Float,
     chipGapPx: Float,
@@ -1008,7 +1086,7 @@ private fun TrendValueChip(
                 chipGapPx = chipGapPx,
                 contentWidthPx = contentWidthPx,
             )
-            .background(color = BarSelectedColor, shape = RoundedCornerShape(3.dp))
+            .background(color = color, shape = RoundedCornerShape(3.dp))
             .testTag("trend-value-chip"),
     ) {
         Text(
@@ -1056,28 +1134,33 @@ private fun DrawScope.paintLabel(layout: TextLayoutResult, topLeft: Offset) {
  * plot (the gridlines always run the content's whole width — flush with
  * the last bar in the fixed layout, to the card's inner edge once
  * stretched), the bars (the pressed one darkened while the finger is
- * down, zero months as light stubs), and the month labels centered under
- * their bars. Every horizontal position comes from the shared geometry,
- * so the drawn bars and the press columns can never drift apart. */
+ * down, zero months without a bar), and the month labels centered under
+ * their bars. The Savings view's zero line is the bars' baseline wherever
+ * it sits, so it is drawn solid and darker than the dashed gridlines.
+ * Every horizontal position comes from the shared geometry, so the drawn
+ * bars and the press columns can never drift apart. */
 private fun DrawScope.drawTrendChart(
     layout: ChartLayout,
     pressed: Int?,
     geometry: TrendChartGeometry,
 ) {
-    val topPad = ChartTopPad.toPx()
     val labelHeight = BarLabelHeight.toPx()
     val height = ChartHeight.toPx()
-    val plotHeight = height - topPad - labelHeight
 
     layout.gridLabelLayouts.forEachIndexed { index, label ->
-        val fraction = GridlineFractions[index]
-        val y = topPad + plotHeight * (1f - fraction)
+        val tick = layout.scale.ticks[index]
+        val y = layout.scale.y(tick)
+        val baseline = layout.signed && tick == 0f
         drawLine(
-            color = Slate200,
+            color = if (baseline) ZeroLineColor else Slate200,
             start = Offset(geometry.leftPad, y),
             end = Offset(geometry.contentWidth, y),
             strokeWidth = 1.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+            pathEffect = if (baseline) {
+                null
+            } else {
+                PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
+            },
         )
         paintLabel(
             layout = label,
@@ -1089,17 +1172,12 @@ private fun DrawScope.drawTrendChart(
     }
 
     layout.values.forEachIndexed { index, value ->
-        val barHeight = value / layout.maxValue * plotHeight
-        val x = geometry.barLeft(index)
-        val y = topPad + plotHeight - barHeight
+        val bar = layout.scale.bar(value)
+        val fill = barFill(layout.signed, value)
         drawRoundRect(
-            color = when {
-                pressed == index -> BarSelectedColor
-                value > 0f -> BarColor
-                else -> Slate200
-            },
-            topLeft = Offset(x, y),
-            size = Size(geometry.barWidth, max(barHeight, if (value > 0f) 2.dp.toPx() else 0f)),
+            color = if (pressed == index) fill.pressed else fill.rest,
+            topLeft = Offset(geometry.barLeft(index), bar.top),
+            size = Size(geometry.barWidth, bar.height),
             cornerRadius = CornerRadius(3.dp.toPx()),
         )
         val label = layout.monthLabelLayouts[index]

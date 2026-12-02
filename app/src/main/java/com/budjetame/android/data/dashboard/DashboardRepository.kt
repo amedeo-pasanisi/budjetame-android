@@ -38,6 +38,7 @@ class ApiDashboardRepository(private val api: DashboardApi) : DashboardGateway {
         when (kind) {
             TrendKind.EXPENSE -> api.expenseTrend(fromMonth, toMonth)
             TrendKind.INCOME -> api.incomeTrend(fromMonth, toMonth)
+            TrendKind.SAVINGS -> api.savingsTrend(fromMonth, toMonth)
         }
     } catch (error: HttpException) {
         throw error.toApiException()

@@ -150,6 +150,71 @@ class TrendChartGeometryTest {
         assertEquals(0, g.columnIndexAt(g.contentWidth - 0.1f))
     }
 
+    // The vertical scale (web issue #135) — the zero line sits where the
+    // data puts it. Plot: top 20, height 100, so y runs 20..120.
+
+    private fun scale(vararg values: Float) =
+        TrendChartScale(values.toList(), plotTop = 20f, plotHeight = 100f, minBarHeight = 2f)
+
+    @Test
+    fun nonNegativeValuesKeepTheBaselineAtThePlotsBottom() {
+        val s = scale(50f, 0f, 200f)
+
+        assertEquals(120f, s.zeroY, 1e-4f)
+        // The tallest bar fills the plot; the others scale to it.
+        assertEquals(TrendBar(top = 20f, height = 100f), s.bar(200f))
+        assertEquals(TrendBar(top = 95f, height = 25f), s.bar(50f))
+        // The gridlines stay at 0/¼/½/¾/1 of the tallest bar.
+        assertEquals(listOf(0f, 50f, 100f, 150f, 200f), s.ticks)
+    }
+
+    @Test
+    fun mixedSignsPutTheZeroLineWhereTheDataPutsIt() {
+        // +150 above, −50 below: the zero line sits three quarters down.
+        val s = scale(150f, -50f)
+
+        assertEquals(95f, s.zeroY, 1e-4f)
+        // A positive bar rises from the zero line, a negative one hangs
+        // from it — its top is the zero line itself.
+        assertEquals(TrendBar(top = 20f, height = 75f), s.bar(150f))
+        assertEquals(TrendBar(top = 95f, height = 25f), s.bar(-50f))
+        // Quarter steps of the larger side (37.5), only those in scale.
+        assertEquals(listOf(-37.5f, 0f, 37.5f, 75f, 112.5f, 150f), s.ticks)
+    }
+
+    @Test
+    fun allNegativeValuesPutTheZeroLineAtThePlotsTop() {
+        val s = scale(-100f, -25f)
+
+        assertEquals(20f, s.zeroY, 1e-4f)
+        assertEquals(TrendBar(top = 20f, height = 100f), s.bar(-100f))
+        assertEquals(TrendBar(top = 20f, height = 25f), s.bar(-25f))
+        assertEquals(listOf(-100f, -75f, -50f, -25f, 0f), s.ticks)
+    }
+
+    @Test
+    fun aZeroMonthDrawsNoBarAndCentsStillShow() {
+        val s = scale(100f, 0f, -100f)
+
+        assertEquals(TrendBar(top = 70f, height = 0f), s.bar(0f))
+        // A few cents either side are at least minBarHeight high, growing
+        // away from the zero line.
+        assertEquals(TrendBar(top = 68f, height = 2f), s.bar(0.01f))
+        assertEquals(TrendBar(top = 70f, height = 2f), s.bar(-0.01f))
+    }
+
+    @Test
+    fun aOneSidedRangeNeverScalesBelowOneEuro() {
+        // All zero: still a plot, baseline at the bottom, scaled to €1.
+        val zeros = scale(0f, 0f)
+        assertEquals(120f, zeros.zeroY, 1e-4f)
+        assertEquals(listOf(0f, 0.25f, 0.5f, 0.75f, 1f), zeros.ticks)
+        // Ten cents over Budget does not fill the chart.
+        val cents = scale(-0.1f)
+        assertEquals(20f, cents.zeroY, 1e-4f)
+        assertEquals(TrendBar(top = 20f, height = 10f), cents.bar(-0.1f))
+    }
+
     // The pressed bar's value chip (ticket #42) — pure placement rules.
 
     @Test
@@ -175,6 +240,14 @@ class TrendChartGeometryTest {
         // top edge; just below it the chip floats normally.
         assertEquals(0f, chipTopForBar(24f, 20f, 4f), 1e-4f)
         assertEquals(1f, chipTopForBar(25f, 20f, 4f), 1e-4f)
+    }
+
+    @Test
+    fun chipOfABarBelowTheZeroLineFloatsAboveTheZeroLine() {
+        // +150 / −50 on the 20..120 plot: the negative bar's top is the
+        // zero line (95), so its chip sits above that line, in the chart.
+        val bar = scale(150f, -50f).bar(-50f)
+        assertEquals(71f, chipTopForBar(bar.top, chipHeightPx = 20f, chipGapPx = 4f), 1e-4f)
     }
 
     @Test

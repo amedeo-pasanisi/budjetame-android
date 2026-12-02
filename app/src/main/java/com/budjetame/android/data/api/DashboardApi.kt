@@ -40,19 +40,25 @@ data class DashboardSummaryDto(
 )
 
 /**
- * The trend chart's two sides, named like the web app's `TrendKind` and the
- * endpoint paths (`expense-trend` / `income-trend`). Both pies of the
- * summary ride one response; each trend side is its own endpoint.
+ * The trend card's views, named like the web app's `TrendView` and the
+ * endpoint paths (`expense-trend` / `income-trend` / `savings-trend`).
+ * Both pies of the summary ride one response; each trend view is its own
+ * endpoint. SAVINGS (web issue #135) is each month's Monthly Savings
+ * (CONTEXT.md) — the one signed view; the category pie has its own
+ * two-sided `PieSide` and never gains it.
  */
 enum class TrendKind {
     EXPENSE,
     INCOME,
+    SAVINGS,
 }
 
 /**
  * One bucket of a Dashboard trend (web issue #29, T12): a Europe/Rome month
  * and the total Expenses (`kind` expense) or Incomes (`kind` income)
- * recorded in it, zero-filled when nothing was recorded.
+ * recorded in it, zero-filled when nothing was recorded — or, on the
+ * savings trend (web issue #135), the month's Monthly Savings: the one
+ * signed amount, negative when the month exceeded its Budget.
  */
 @Serializable
 data class MonthBucketDto(
@@ -127,6 +133,16 @@ interface DashboardApi {
      * trend toggle reuses one chart. */
     @GET("dashboard/income-trend")
     suspend fun incomeTrend(
+        @Query("from_month") fromMonth: String,
+        @Query("to_month") toMonth: String,
+    ): TrendDto
+
+    /** Monthly Savings over the inclusive range (web issue #135): the
+     * trend shape with signed amounts — each month's Monthly Spendable
+     * minus its Discretionary Expenses, derived server-side from the
+     * Budget. Unlike the other two the range may run into the future. */
+    @GET("dashboard/savings-trend")
+    suspend fun savingsTrend(
         @Query("from_month") fromMonth: String,
         @Query("to_month") toMonth: String,
     ): TrendDto
