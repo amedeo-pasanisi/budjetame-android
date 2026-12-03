@@ -6,12 +6,12 @@ Two backend environments, switched by `buildConfigField` in `app/build.gradle.kt
 
 | Build type | Backend URL | Purpose |
 |---|---|---|
-| `debug` | `https://stage.budjetame.de/api/` | Development — real environment, throwaway registered Accounts |
+| `debug` | `https://dev.budjetame.de/api/` | Development — real environment, throwaway registered Accounts (stage was retired on 2026-11-11, web ADR-0023 addendum) |
 | `release` | `https://budjetame.de/api/` | Production — what users see |
 
 There is **no CI/CD pipeline** for the Android app. Every release is built
 locally and published manually to Google Play Console. The web app's
-automated dev→stage→prod pipeline (ADR-0023) does not apply here — the
+automated dev→prod pipeline (ADR-0023) does not apply here — the
 shared backend runs that pipeline; the Android app is just another client
 of it.
 
@@ -27,7 +27,7 @@ of it.
 
 ```bash
 ./gradlew test                  # JVM unit tests (MockWebServer seam) + pure unit tests
-./gradlew assembleDebug         # unsigned debug APK (stage backend)
+./gradlew assembleDebug         # unsigned debug APK (dev backend)
 ./gradlew installDebug          # debug APK on a connected device/emulator
 ./gradlew bundleRelease         # signed release AAB (production backend, Play upload)
 ./gradlew assembleRelease       # signed release APK (production backend, sideload)

@@ -57,9 +57,11 @@ android {
 
     buildTypes {
         debug {
-            // Debug builds talk to the stage deployment (ADR-0019 in the web
-            // repo): a real environment, throwaway registered Accounts.
-            buildConfigField("String", "API_BASE_URL", "\"https://stage.budjetame.de/api/\"")
+            // Debug builds talk to the dev deployment (ADR-0019 in the web
+            // repo): a real environment, throwaway registered Accounts. Stage
+            // was retired on 2026-11-11 (web ADR-0023 addendum) and no longer
+            // resolves.
+            buildConfigField("String", "API_BASE_URL", "\"https://dev.budjetame.de/api/\"")
         }
         release {
             isMinifyEnabled = true
