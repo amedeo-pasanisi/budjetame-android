@@ -24,6 +24,13 @@
     <string name="transactions_filter_recurring_incomes">Entrate ricorrenti</string>
     <string name="transactions_filter_category">Categoria</string>
     <string name="transactions_filter_all_categories">Tutte le categorie</string>
+    <string name="transactions_filter_uncategorized">Senza categoria</string>
+    <string name="transactions_filter_type">Tipo</string>
+    <string name="transactions_filter_all_types">Tutti i tipi</string>
+    <string name="transactions_filter_type_expense">Spesa</string>
+    <string name="transactions_filter_type_income">Entrata</string>
+    <string name="transactions_filter_type_transfer">Trasferimento</string>
+    <string name="transactions_filter_type_opening_balance">Saldo iniziale</string>
     <string name="transactions_filter_date_from">Da %1$s</string>
     <string name="transactions_filter_date_to">A %1$s</string>
     <string name="transactions_date_ok">OK</string>

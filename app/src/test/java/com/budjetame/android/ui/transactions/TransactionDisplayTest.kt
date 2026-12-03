@@ -411,6 +411,65 @@ class TransactionDisplayTest {
         )
     }
 
+    // --- Type and Uncategorized chips (web issue #136) ---
+
+    @Test
+    fun `the type chip sits between the wallet and the category chips under the type's own word`() {
+        val state = TransactionsViewModel.UiState(
+            wallets = listOf(namedWallet(1, "Cash")),
+            categories = listOf(category(1, "Food")),
+            filterWalletId = 1,
+            filterCategoryId = 1,
+            filterType = TransactionType.EXPENSE,
+            filterFromDate = "2026-01-01",
+        )
+        assertEquals(
+            listOf(
+                FilterChipKey.WALLET to "Cash",
+                FilterChipKey.TYPE to "Expense",
+                FilterChipKey.CATEGORY to "Food",
+                FilterChipKey.DATES to "From 2026-01-01",
+            ),
+            chipsOf(state),
+        )
+        assertEquals(
+            listOf("Expense", "Income", "Transfer", "Opening Balance"),
+            LEDGER_FILTER_TYPES.map { ledgerTypeFilterLabel(it).english() },
+        )
+        assertEquals(
+            listOf(FilterChipKey.TYPE to "Opening Balance"),
+            chipsOf(TransactionsViewModel.UiState(filterType = TransactionType.OPENING_BALANCE)),
+        )
+    }
+
+    @Test
+    fun `Uncategorized is the category chip under the dashboard pie's word`() {
+        // No lookup: the chip shows even before any list has loaded.
+        val state = TransactionsViewModel.UiState(
+            filterUncategorized = true,
+            filterType = TransactionType.INCOME,
+        )
+        assertEquals(
+            listOf(
+                FilterChipKey.TYPE to "Income",
+                FilterChipKey.CATEGORY to "Uncategorized",
+            ),
+            chipsOf(state),
+        )
+    }
+
+    @Test
+    fun `the category field reads All categories Uncategorized or the picked Category`() {
+        val categories = listOf(category(1, "Food"))
+        val base = TransactionsViewModel.UiState(categories = categories)
+        assertEquals("All categories", categoryFilterFieldLabel(base).english())
+        assertEquals("Uncategorized", categoryFilterFieldLabel(base.copy(filterUncategorized = true)).english())
+        assertEquals("🍕 Food", categoryFilterFieldLabel(base.copy(filterCategoryId = 1)).english())
+        // A held pick the list does not know still reads "All categories",
+        // as it always did.
+        assertEquals("All categories", categoryFilterFieldLabel(base.copy(filterCategoryId = 99)).english())
+    }
+
     /** The chips as (key, English label): the labels are UiText (ADR-0010). */
     private fun chipsOf(state: TransactionsViewModel.UiState): List<Pair<FilterChipKey, String>> =
         activeFilterChips(state).map { it.key to it.label.english() }
