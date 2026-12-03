@@ -15,7 +15,21 @@ import com.budjetame.android.data.api.TransactionTransferUpdateRequest
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.TransactionUndoRequest
 import com.budjetame.android.data.api.toApiException
+import com.budjetame.android.data.api.wireName
 import retrofit2.HttpException
+
+/**
+ * The ledger's Category filter (web issue #136; CONTEXT.md, Rules): every
+ * Category, one Category, or Uncategorized — the Expenses and Incomes with
+ * no Category. One choice of the three, as the Filters panel's Category
+ * select offers them; on the wire it is the `category_id` and
+ * `uncategorized` query params, of which at most one is ever sent.
+ */
+sealed interface CategoryFilter {
+    data object All : CategoryFilter
+    data class One(val categoryId: Int) : CategoryFilter
+    data object Uncategorized : CategoryFilter
+}
 
 /**
  * The ledger's filter set (web issues #17/#33/#54/#86): the same names the
@@ -30,14 +44,10 @@ import retrofit2.HttpException
  */
 data class TransactionFilters(
     val walletId: Int? = null,
-    val categoryId: Int? = null,
+    val category: CategoryFilter = CategoryFilter.All,
     /** The Transaction type the list narrows to (web issue #136): null =
      * every type. */
     val type: TransactionType? = null,
-    /** Uncategorized (web issue #136, CONTEXT.md): the Expenses and
-     * Incomes with no Category. The Filters panel offers it inside the
-     * Category select, so it is never set together with `categoryId`. */
-    val uncategorized: Boolean = false,
     val fromDate: String? = null,
     val toDate: String? = null,
     /** The Recurring Cost definition the list narrows to (web issue #86). */
@@ -51,24 +61,23 @@ data class TransactionFilters(
     /** True when any Filters-bar field is set — the search needle is not a
      * filter-bar field, it rides along with them (ADR-0009). */
     val active: Boolean
-        get() = walletId != null || categoryId != null || type != null || uncategorized ||
+        get() = walletId != null || category != CategoryFilter.All || type != null ||
             fromDate != null || toDate != null ||
             recurringCostId != null || recurringIncomeId != null
 
+    /** The `category_id` query value: the one Category's id, else
+     * omitted. */
+    internal val categoryIdParam: Int?
+        get() = (category as? CategoryFilter.One)?.categoryId
+
     /** The `type` query value: the backend's own word for the type. */
     internal val typeParam: String?
-        get() = when (type) {
-            null -> null
-            TransactionType.EXPENSE -> "expense"
-            TransactionType.INCOME -> "income"
-            TransactionType.TRANSFER -> "transfer"
-            TransactionType.OPENING_BALANCE -> "opening_balance"
-        }
+        get() = type?.wireName
 
     /** The `uncategorized` query value: `true` when set, else omitted —
      * never an explicit `false`. */
     internal val uncategorizedParam: Boolean?
-        get() = if (uncategorized) true else null
+        get() = if (category == CategoryFilter.Uncategorized) true else null
 }
 
 /** The transaction operations screens call (UI-independent). */
@@ -163,7 +172,7 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
     ): TransactionPageDto = call {
         api.list(
             walletId = filters.walletId,
-            categoryId = filters.categoryId,
+            categoryId = filters.categoryIdParam,
             type = filters.typeParam,
             uncategorized = filters.uncategorizedParam,
             fromDate = filters.fromDate,
@@ -311,7 +320,7 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
         // reuses the same detail parsing as the HttpException mapping.
         val response = api.export(
             walletId = filters.walletId,
-            categoryId = filters.categoryId,
+            categoryId = filters.categoryIdParam,
             type = filters.typeParam,
             uncategorized = filters.uncategorizedParam,
             fromDate = filters.fromDate,

@@ -9,6 +9,7 @@ import com.budjetame.android.data.api.TransactionDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.WalletType
+import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.ui.common.english
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -316,7 +317,7 @@ class TransactionDisplayTest {
             recurringCosts = listOf(recurringCost(1, "Rent")),
             recurringIncomes = listOf(recurringIncome(1, "Salary")),
             filterWalletId = 2,
-            filterCategoryId = 1,
+            filterCategory = CategoryFilter.One(1),
             filterFromDate = "2026-01-01",
             filterToDate = "2026-01-31",
             filterRecurring = RecurringFilter(RecurringFilterKind.COST, 1),
@@ -342,7 +343,7 @@ class TransactionDisplayTest {
             categories = listOf(category(1, "Food")),
             recurringCosts = listOf(recurringCost(1, "Rent")),
             filterWalletId = 1,
-            filterCategoryId = 1,
+            filterCategory = CategoryFilter.One(1),
         )
         // From alone: one chip "From …" between the category chip and the
         // recurring chip, in the web's order.
@@ -393,7 +394,7 @@ class TransactionDisplayTest {
             wallets = listOf(namedWallet(1, "Cash")),
             categories = listOf(category(1, "Food")),
             filterWalletId = 99,
-            filterCategoryId = 1,
+            filterCategory = CategoryFilter.One(1),
         )
         assertEquals(
             listOf(FilterChipKey.CATEGORY to "Food"),
@@ -402,7 +403,7 @@ class TransactionDisplayTest {
         // The recurring pick whose definition vanished reads no chip too.
         val orphaned = state.copy(
             filterWalletId = 1,
-            filterCategoryId = null,
+            filterCategory = CategoryFilter.All,
             filterRecurring = RecurringFilter(RecurringFilterKind.COST, 99),
         )
         assertEquals(
@@ -419,7 +420,7 @@ class TransactionDisplayTest {
             wallets = listOf(namedWallet(1, "Cash")),
             categories = listOf(category(1, "Food")),
             filterWalletId = 1,
-            filterCategoryId = 1,
+            filterCategory = CategoryFilter.One(1),
             filterType = TransactionType.EXPENSE,
             filterFromDate = "2026-01-01",
         )
@@ -446,7 +447,7 @@ class TransactionDisplayTest {
     fun `Uncategorized is the category chip under the dashboard pie's word`() {
         // No lookup: the chip shows even before any list has loaded.
         val state = TransactionsViewModel.UiState(
-            filterUncategorized = true,
+            filterCategory = CategoryFilter.Uncategorized,
             filterType = TransactionType.INCOME,
         )
         assertEquals(
@@ -463,11 +464,11 @@ class TransactionDisplayTest {
         val categories = listOf(category(1, "Food"))
         val base = TransactionsViewModel.UiState(categories = categories)
         assertEquals("All categories", categoryFilterFieldLabel(base).english())
-        assertEquals("Uncategorized", categoryFilterFieldLabel(base.copy(filterUncategorized = true)).english())
-        assertEquals("🍕 Food", categoryFilterFieldLabel(base.copy(filterCategoryId = 1)).english())
+        assertEquals("Uncategorized", categoryFilterFieldLabel(base.copy(filterCategory = CategoryFilter.Uncategorized)).english())
+        assertEquals("🍕 Food", categoryFilterFieldLabel(base.copy(filterCategory = CategoryFilter.One(1))).english())
         // A held pick the list does not know still reads "All categories",
         // as it always did.
-        assertEquals("All categories", categoryFilterFieldLabel(base.copy(filterCategoryId = 99)).english())
+        assertEquals("All categories", categoryFilterFieldLabel(base.copy(filterCategory = CategoryFilter.One(99))).english())
     }
 
     /** The chips as (key, English label): the labels are UiText (ADR-0010). */

@@ -396,7 +396,7 @@ class TransactionsChromeTest {
         }
 
         // Set the filter and the search again, then clear from the panel
-        // footer: Clear all filters takes the five filters only — the
+        // footer: Clear all filters takes the panel filters only — the
         // search box keeps its text.
         openFilters()
         pickWalletFilter()

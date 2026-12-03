@@ -12,4 +12,7 @@
     <string name="common_edit">Edit</string>
     <string name="common_retry">Retry</string>
     <string name="common_loading">Loading…</string>
+    <!-- An Expense or an Income with no Category (CONTEXT.md): one word for
+         the ledger row, the ledger filter and the dashboard pie row. -->
+    <string name="common_uncategorized">Uncategorized</string>
 </resources>

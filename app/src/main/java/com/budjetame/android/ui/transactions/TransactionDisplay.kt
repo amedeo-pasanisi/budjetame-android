@@ -6,6 +6,7 @@ import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.TransactionDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
+import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.util.Money
 import java.util.Locale
@@ -47,7 +48,7 @@ fun transactionTitle(transaction: TransactionDto, categoryName: String?): UiText
     val description = descriptionText(transaction.description)
     val lead: UiText? = when {
         categoryName != null -> UiText.Raw(categoryName)
-        transaction.type == TransactionType.EXPENSE -> UiText.of(R.string.transactions_uncategorized)
+        transaction.type == TransactionType.EXPENSE -> UiText.of(R.string.common_uncategorized)
         else -> null
     }
     return when {
@@ -143,10 +144,14 @@ fun ledgerTypeFilterLabel(type: TransactionType): UiText = UiText.of(
  * categories" — also for a held pick the loaded list does not know.
  */
 fun categoryFilterFieldLabel(state: TransactionsViewModel.UiState): UiText {
-    if (state.filterUncategorized) return UiText.of(R.string.transactions_filter_uncategorized)
-    return state.categories.find { it.id == state.filterCategoryId }
-        ?.let { UiText.Raw(categoryFilterLabel(it.name, it.icon)) }
-        ?: UiText.of(R.string.transactions_filter_all_categories)
+    val allCategories = UiText.of(R.string.transactions_filter_all_categories)
+    return when (val choice = state.filterCategory) {
+        CategoryFilter.All -> allCategories
+        CategoryFilter.Uncategorized -> UiText.of(R.string.common_uncategorized)
+        is CategoryFilter.One -> state.categories.find { it.id == choice.categoryId }
+            ?.let { UiText.Raw(categoryFilterLabel(it.name, it.icon)) }
+            ?: allCategories
+    }
 }
 
 /** One filtered-line chip: which filter it stands for and its label. */
@@ -169,11 +174,11 @@ fun filterDateChipLabel(fromDate: String?, toDate: String?): UiText? = when {
 /**
  * The filtered chips line's chips (web issue #92, ticket #35), in the
  * web's order — wallet, type, category (a Category or Uncategorized), the
- * merged date range, the recurring definition — labelled with the plain names read from the already-loaded
- * lists (the balance/frozen marks belong to the panel options). A set
- * filter whose entity the lists do not know (still loading, or vanished)
- * shows no chip — the line's visibility is the five filters' own count,
- * like the web.
+ * merged date range, the recurring definition — labelled with the plain
+ * names read from the already-loaded lists (the balance/frozen marks
+ * belong to the panel options). A set filter whose entity the lists do
+ * not know (still loading, or vanished) shows no chip — the line's
+ * visibility is the panel filters' own count, like the web.
  */
 fun activeFilterChips(state: TransactionsViewModel.UiState): List<FilterChipSpec> = buildList {
     state.filterWalletId?.let { id ->
@@ -185,15 +190,16 @@ fun activeFilterChips(state: TransactionsViewModel.UiState): List<FilterChipSpec
     state.filterType?.let { type ->
         add(FilterChipSpec(FilterChipKey.TYPE, ledgerTypeFilterLabel(type)))
     }
-    if (state.filterUncategorized) {
+    when (val choice = state.filterCategory) {
+        CategoryFilter.All -> Unit
         // Uncategorized is the Category chip too (web issue #136), under
         // the word the dashboard pie uses for the same rows.
-        add(FilterChipSpec(FilterChipKey.CATEGORY, UiText.of(R.string.transactions_filter_uncategorized)))
-    }
-    state.filterCategoryId?.let { id ->
-        state.categories.find { it.id == id }?.name?.let { name ->
-            add(FilterChipSpec(FilterChipKey.CATEGORY, UiText.Raw(name)))
-        }
+        CategoryFilter.Uncategorized ->
+            add(FilterChipSpec(FilterChipKey.CATEGORY, UiText.of(R.string.common_uncategorized)))
+        is CategoryFilter.One ->
+            state.categories.find { it.id == choice.categoryId }?.name?.let { name ->
+                add(FilterChipSpec(FilterChipKey.CATEGORY, UiText.Raw(name)))
+            }
     }
     filterDateChipLabel(state.filterFromDate, state.filterToDate)?.let { label ->
         add(FilterChipSpec(FilterChipKey.DATES, label))

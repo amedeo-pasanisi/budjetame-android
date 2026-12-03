@@ -2,6 +2,8 @@ package com.budjetame.android.data.api
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -20,6 +22,33 @@ enum class TransactionType {
     @SerialName("opening_balance") OPENING_BALANCE,
     @SerialName("transfer") TRANSFER,
 }
+
+/**
+ * The type's wire word outside a JSON body — the `type` query value: read
+ * off the `@SerialName` above, so the backend's words are spelled once.
+ */
+val TransactionType.wireName: String
+    get() = Json.encodeToJsonElement(TransactionType.serializer(), this).jsonPrimitive.content
+
+/**
+ * The Transaction type whose Transactions carry a Category of this type
+ * (CONTEXT.md): an expense Category's are Expenses, an income one's
+ * Incomes. The one place the two enums are matched up — [categoryType]
+ * is this mapping read backwards.
+ */
+val CategoryType.transactionType: TransactionType
+    get() = when (this) {
+        CategoryType.EXPENSE -> TransactionType.EXPENSE
+        CategoryType.INCOME -> TransactionType.INCOME
+    }
+
+/**
+ * The Category type this Transaction type's Categories belong to — the
+ * inverse of [transactionType]. A Transfer or an Opening Balance can never
+ * carry a Category: null.
+ */
+val TransactionType.categoryType: CategoryType?
+    get() = CategoryType.entries.find { it.transactionType == this }
 
 /**
  * A Transaction as seen through the API. Expense/Income/Opening Balance fill

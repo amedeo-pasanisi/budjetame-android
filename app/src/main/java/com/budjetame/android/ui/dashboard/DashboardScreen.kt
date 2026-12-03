@@ -638,10 +638,10 @@ private fun PieLegend(
                 if (total > 0) round(BigDecimal(slice.amount).toDouble() / total * 100).toInt() else 0
             // The backend names the Uncategorized slice in English in
             // every locale; the row takes the word from the resources
-            // instead — the ledger filter's own (web issue #136), so the
+            // instead — the one the ledger uses (web issue #136), so the
             // row and the chip it jumps to read alike.
             val name = if (slice.category_id == null) {
-                stringResource(R.string.transactions_filter_uncategorized)
+                stringResource(R.string.common_uncategorized)
             } else {
                 slice.name
             }

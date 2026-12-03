@@ -1,7 +1,6 @@
 package com.budjetame.android.ui.dashboard
 
 import com.budjetame.android.data.api.CategorySliceDto
-import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.ui.common.LedgerDateRange
 import com.budjetame.android.ui.common.LedgerJump
 import com.budjetame.android.util.Dates
@@ -27,12 +26,6 @@ fun pieRowLedgerJump(slice: CategorySliceDto, side: PieSide, month: YearMonth): 
     return if (categoryId != null) {
         LedgerJump.Category(categoryId, range)
     } else {
-        LedgerJump.Uncategorized(
-            side = when (side) {
-                PieSide.EXPENSE -> CategoryType.EXPENSE
-                PieSide.INCOME -> CategoryType.INCOME
-            },
-            range = range,
-        )
+        LedgerJump.Uncategorized(side = side.categoryType, range = range)
     }
 }

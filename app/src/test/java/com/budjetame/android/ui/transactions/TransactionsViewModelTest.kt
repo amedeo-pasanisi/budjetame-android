@@ -47,6 +47,7 @@ import com.budjetame.android.data.recurringincome.ApiRecurringIncomeRepository
 import com.budjetame.android.data.recurringincome.RecurringIncomeDraft
 import com.budjetame.android.data.recurringincome.RecurringIncomeGateway
 import com.budjetame.android.data.transaction.ApiTransactionRepository
+import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.LatLng
 import com.budjetame.android.data.transaction.Place
@@ -89,6 +90,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -848,7 +850,7 @@ class TransactionsViewModelTest {
         // state already matches, so the call is a no-op — no second fetch.
         viewModel.applyLedgerJump(LedgerJump.Category(3))
         assertEquals(1, ledgerFetchCount())
-        assertEquals(3, viewModel.uiState.value.filterCategoryId)
+        assertEquals(CategoryFilter.One(3), viewModel.uiState.value.filterCategory)
         assertTrue(viewModel.uiState.value.search.isEmpty())
     }
 
@@ -882,7 +884,7 @@ class TransactionsViewModelTest {
 
         val state = viewModel.uiState.value
         assertNull(state.filterWalletId)
-        assertEquals(3, state.filterCategoryId)
+        assertEquals(CategoryFilter.One(3), state.filterCategory)
         assertNull(state.filterFromDate)
         assertNull(state.filterToDate)
         assertNull(state.filterRecurring)
@@ -967,7 +969,7 @@ class TransactionsViewModelTest {
 
         val state = viewModel.uiState.value
         assertNull(state.filterWalletId)
-        assertNull(state.filterCategoryId)
+        assertEquals(CategoryFilter.All, state.filterCategory)
         assertNull(state.filterFromDate)
         assertNull(state.filterToDate)
         assertEquals(
@@ -1058,11 +1060,11 @@ class TransactionsViewModelTest {
         // Each chip clears its own filter and nothing else.
         viewModel.onFilterTypeChange(null)
         awaitLedgerFetches(2)
-        assertTrue(viewModel.uiState.value.filterUncategorized)
+        assertEquals(CategoryFilter.Uncategorized, viewModel.uiState.value.filterCategory)
         assertEquals("2026-12-01", viewModel.uiState.value.filterFromDate)
         viewModel.clearFilterDates()
         awaitLedgerFetches(3)
-        assertTrue(viewModel.uiState.value.filterUncategorized)
+        assertEquals(CategoryFilter.Uncategorized, viewModel.uiState.value.filterCategory)
         viewModel.onFilterCategoryChange(null)
         awaitLedgerFetches(4)
         assertFalse(viewModel.uiState.value.filtersActive)
@@ -1099,8 +1101,7 @@ class TransactionsViewModelTest {
         val state = viewModel.uiState.value
         assertNull(state.filterWalletId)
         assertNull(state.filterType)
-        assertFalse(state.filterUncategorized)
-        assertEquals(3, state.filterCategoryId)
+        assertEquals(CategoryFilter.One(3), state.filterCategory)
         assertEquals("2026-12-01", state.filterFromDate)
         assertEquals("2026-12-31", state.filterToDate)
         assertTrue(state.search.isEmpty())
@@ -1133,8 +1134,7 @@ class TransactionsViewModelTest {
         }
 
         val state = viewModel.uiState.value
-        assertNull(state.filterCategoryId)
-        assertTrue(state.filterUncategorized)
+        assertEquals(CategoryFilter.Uncategorized, state.filterCategory)
         assertEquals(TransactionType.EXPENSE, state.filterType)
         val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
         assertEquals("true", ledger.query["uncategorized"])
@@ -1162,7 +1162,7 @@ class TransactionsViewModelTest {
         }
 
         val state = viewModel.uiState.value
-        assertEquals(3, state.filterCategoryId)
+        assertEquals(CategoryFilter.One(3), state.filterCategory)
         assertNull(state.filterFromDate)
         assertNull(state.filterToDate)
         val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
@@ -1183,7 +1183,7 @@ class TransactionsViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(1, state.filterWalletId)
-        assertFalse(state.filterUncategorized)
+        assertEquals(CategoryFilter.All, state.filterCategory)
         assertNull(state.filterType)
         assertNull(state.filterFromDate)
         assertNull(state.filterToDate)
@@ -1536,8 +1536,7 @@ class TransactionsViewModelTest {
         awaitListCallWith(mapOf("limit" to "50", "uncategorized" to "true"))
         awaitState { it.transactions.map { t -> t.id } == listOf(3, 1) }
         val state = viewModel.uiState.value
-        assertTrue(state.filterUncategorized)
-        assertNull(state.filterCategoryId)
+        assertEquals(CategoryFilter.Uncategorized, state.filterCategory)
         assertTrue(state.filtersActive)
         assertEquals("No transactions match these filters.", state.emptyMessage.english())
 
@@ -1545,14 +1544,14 @@ class TransactionsViewModelTest {
         viewModel.onFilterCategoryChange(2)
         awaitListCallWith(mapOf("limit" to "50", "category_id" to "2"))
         awaitState { it.transactions.map { t -> t.id } == listOf(4) }
-        assertFalse(viewModel.uiState.value.filterUncategorized)
+        assertEquals(CategoryFilter.One(2), viewModel.uiState.value.filterCategory)
 
         // "All categories" clears Uncategorized like it clears a Category.
         viewModel.onFilterUncategorized()
         awaitState { it.transactions.map { t -> t.id } == listOf(3, 1) }
         viewModel.onFilterCategoryChange(null)
         awaitState { it.transactions.size == 6 }
-        assertFalse(viewModel.uiState.value.filterUncategorized)
+        assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
         assertFalse(viewModel.uiState.value.filtersActive)
     }
 
@@ -1635,7 +1634,7 @@ class TransactionsViewModelTest {
         // that reaches the ViewModel anyway changes nothing.
         viewModel.onFilterCategoryChange(2)
         delay(100)
-        assertNull(viewModel.uiState.value.filterCategoryId)
+        assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
         assertEquals(2, listCalls().size)
 
         // Its own Category and Uncategorized both stay available.
@@ -1664,8 +1663,7 @@ class TransactionsViewModelTest {
             viewModel.onFilterCategoryChange(1)
             viewModel.onFilterUncategorized()
             delay(100)
-            assertNull(viewModel.uiState.value.filterCategoryId)
-            assertFalse(viewModel.uiState.value.filterUncategorized)
+            assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
             assertEquals(before, listCalls().size)
         }
     }
@@ -1686,7 +1684,7 @@ class TransactionsViewModelTest {
         }
         delay(100)
         assertNull(viewModel.uiState.value.filterType)
-        assertEquals(2, viewModel.uiState.value.filterCategoryId)
+        assertEquals(CategoryFilter.One(2), viewModel.uiState.value.filterCategory)
         assertEquals(2, listCalls().size)
 
         viewModel.onFilterTypeChange(TransactionType.INCOME)
@@ -1695,7 +1693,7 @@ class TransactionsViewModelTest {
         // The way out of a constrained choice is clearing the other filter
         // first: with the Category gone, every type is back.
         viewModel.onFilterCategoryChange(null)
-        awaitState { it.filterCategoryId == null }
+        awaitState { it.filterCategory == CategoryFilter.All }
         val cleared = viewModel.uiState.value
         assertEquals(TransactionType.entries, TransactionType.entries.filter(cleared::typeSelectable))
     }
@@ -1718,7 +1716,7 @@ class TransactionsViewModelTest {
         viewModel.onFilterTypeChange(TransactionType.OPENING_BALANCE)
         delay(100)
         assertNull(viewModel.uiState.value.filterType)
-        assertTrue(viewModel.uiState.value.filterUncategorized)
+        assertEquals(CategoryFilter.Uncategorized, viewModel.uiState.value.filterCategory)
         assertEquals(2, listCalls().size)
     }
 
@@ -1753,7 +1751,7 @@ class TransactionsViewModelTest {
         awaitState { it.transactions.size == 6 }
         var state = viewModel.uiState.value
         assertNull(state.filterType)
-        assertFalse(state.filterUncategorized)
+        assertEquals(CategoryFilter.All, state.filterCategory)
         assertFalse(state.filtersActive)
         assertEquals(mapOf("limit" to "50"), listCalls().last().query)
 
@@ -1767,7 +1765,7 @@ class TransactionsViewModelTest {
         awaitState { it.transactions.size == 6 }
         state = viewModel.uiState.value
         assertNull(state.filterType)
-        assertFalse(state.filterUncategorized)
+        assertEquals(CategoryFilter.All, state.filterCategory)
         assertEquals(mapOf("limit" to "50"), listCalls().last().query)
     }
 
@@ -1787,7 +1785,7 @@ class TransactionsViewModelTest {
         awaitLedgerFetches(4)
         viewModel.clearFiltersAndSearch()
         awaitLedgerFetches(5)
-        assertFalse(viewModel.uiState.value.filterUncategorized)
+        assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
     }
 
     @Test
@@ -1821,7 +1819,7 @@ class TransactionsViewModelTest {
 
             val state = viewModel.uiState.value
             assertNull(state.filterType)
-            assertFalse(state.filterUncategorized)
+            assertNotEquals(CategoryFilter.Uncategorized, state.filterCategory)
             assertEquals(mapOf("limit" to "50", key to "1"), listCalls().last().query)
         }
     }
@@ -2183,7 +2181,7 @@ class TransactionsViewModelTest {
 
         val before = listCalls().size
         viewModel.clearPanelFilters()
-        // The five panel filters go, the search box keeps its text: one
+        // The panel filters go, the search box keeps its text: one
         // refetch with the needle alone — the search's own match stays.
         withTimeout(5_000) {
             while (listCalls().size < before + 1) delay(10)
@@ -2204,7 +2202,7 @@ class TransactionsViewModelTest {
     }
 
     @Test
-    fun `the filtered line's Clear all removes the five filters and the search in one refetch`() = runBlocking {
+    fun `the filtered line's Clear all removes the panel filters and the search in one refetch`() = runBlocking {
         seedWallets(
             wallet(1, "Cash", WalletType.CASH, "0.00"),
             wallet(2, "Card", WalletType.CREDIT_CARD, "0.00"),

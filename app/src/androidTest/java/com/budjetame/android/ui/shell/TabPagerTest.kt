@@ -51,6 +51,7 @@ import com.budjetame.android.data.recurringcost.RecurringCostDraft
 import com.budjetame.android.data.recurringcost.RecurringCostGateway
 import com.budjetame.android.data.recurringincome.RecurringIncomeDraft
 import com.budjetame.android.data.recurringincome.RecurringIncomeGateway
+import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.LatLng
 import com.budjetame.android.data.transaction.TransactionDraft
@@ -317,7 +318,7 @@ class TabPagerTest {
         }
         bottomTab("Transactions").assertIsSelected()
         assertEquals(1, transactions.fetchCount)
-        assertEquals(1, transactions.seenFilters.single().categoryId)
+        assertEquals(CategoryFilter.One(1), transactions.seenFilters.single().category)
     }
 
     // --- The dashboard pie's jump (ADR-0011, ticket #74, web issue #137) ---
@@ -363,11 +364,10 @@ class TabPagerTest {
         bottomTab("Transactions").assertIsSelected()
         assertEquals(1, transactions.fetchCount)
         val filters = transactions.seenFilters.single()
-        assertEquals(1, filters.categoryId)
+        assertEquals(CategoryFilter.One(1), filters.category)
         assertEquals(month.atDay(1).toString(), filters.fromDate)
         assertEquals(month.atEndOfMonth().toString(), filters.toDate)
         assertEquals(null, filters.type)
-        assertTrue(!filters.uncategorized)
         composeRule
             .onNodeWithContentDescription("Remove ${month.atDay(1)} – ${month.atEndOfMonth()} filter")
             .assertExists()
@@ -406,9 +406,8 @@ class TabPagerTest {
         composeRule.waitUntil(5_000) { transactions.fetchCount == 2 }
         bottomTab("Transactions").assertIsSelected()
         val filters = transactions.seenFilters.last()
-        assertTrue(filters.uncategorized)
+        assertEquals(CategoryFilter.Uncategorized, filters.category)
         assertEquals(TransactionType.INCOME, filters.type)
-        assertEquals(null, filters.categoryId)
         assertEquals(month.atDay(1).toString(), filters.fromDate)
         assertEquals(month.atEndOfMonth().toString(), filters.toDate)
         composeRule.onNodeWithContentDescription("Remove Income filter").assertExists()

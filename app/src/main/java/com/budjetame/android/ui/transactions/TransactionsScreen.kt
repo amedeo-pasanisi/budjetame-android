@@ -78,6 +78,7 @@ import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.RecurringCostDto
 import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.TransactionDto
+import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.category.CategoryGateway
 import com.budjetame.android.data.drafttransaction.DraftTransactionGateway
@@ -90,7 +91,6 @@ import com.budjetame.android.data.transaction.TransactionGateway
 import com.budjetame.android.data.wallet.WalletGateway
 import com.budjetame.android.ui.categories.CategoryModal
 import com.budjetame.android.ui.common.AccountLocaleResources
-import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.ui.common.LedgerJump
 import com.budjetame.android.ui.common.LoadErrorBody
 import com.budjetame.android.ui.common.LocalDisplayLocale
@@ -496,7 +496,7 @@ private fun Ledger(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             // The filtered chips line (web issue #92, ticket #35): visible
-            // only while at least one of the five panel filters is set — the
+            // only while at least one of the panel filters is set — the
             // search never appears here. Its sticky list-head placement is
             // ADR-0005's; the one-line scrolling strip inside it is web
             // ADR-0025's (ticket #45) — only the inner layout changed.
@@ -652,7 +652,7 @@ private fun ExportToExcelButton(exporting: Boolean, onExport: () -> Unit) {
  * The chips form one line that never wraps: overflow hides behind the
  * strip's edge fades and the strip scrolls left/right (no scrollbar),
  * the fades recomputing on scroll and when the chip set changes; Clear
- * all stays pinned to the strip's right, always visible (the five
+ * all stays pinned to the strip's right, always visible (the panel
  * filters AND the search — web semantics). Export to Excel left the
  * line: its one home is the filter panel's footer (web ADR-0025).
  */
@@ -1095,7 +1095,7 @@ private fun CategoryFilterField(
     val enabled = state.categoryFilterEnabled
     // The menu is its own window (ADR-0010): its labels resolve here.
     val allCategories = stringResource(R.string.transactions_filter_all_categories)
-    val uncategorized = stringResource(R.string.transactions_filter_uncategorized)
+    val uncategorized = stringResource(R.string.common_uncategorized)
     ExposedDropdownMenuBox(
         expanded = expanded && enabled,
         onExpandedChange = { expanded = it && enabled },
