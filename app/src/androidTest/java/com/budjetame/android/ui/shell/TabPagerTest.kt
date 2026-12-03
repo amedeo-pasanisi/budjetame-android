@@ -6,11 +6,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.budjetame.android.data.api.AccountDto
 import com.budjetame.android.data.api.BudgetDto
 import com.budjetame.android.data.api.CategoryDto
+import com.budjetame.android.data.api.CategorySliceDto
 import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.DashboardSummaryDto
 import com.budjetame.android.data.api.ImportPreviewDto
@@ -65,6 +68,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import com.budjetame.android.ui.transactions.NoDraftTransactions
+import com.budjetame.android.util.Dates
 
 /**
  * The shell's swipeable tabs (ADR-0003, ticket #41) through the composed
@@ -85,6 +89,7 @@ class TabPagerTest {
     private fun launchShell(
         walletRepository: WalletGateway = EmptyWalletGateway(),
         categoryRepository: CategoryGateway = EmptyCategoryGateway(),
+        dashboardRepository: DashboardGateway = EmptyDashboardGateway(),
         transactionRepository: TransactionGateway = EmptyTransactionGateway(),
     ) {
         composeRule.setContent {
@@ -97,7 +102,7 @@ class TabPagerTest {
                 dictationTones = SilentDictationTones(),
                 walletRepository = walletRepository,
                 categoryRepository = categoryRepository,
-                dashboardRepository = EmptyDashboardGateway(),
+                dashboardRepository = dashboardRepository,
                 transactionRepository = transactionRepository,
                 draftTransactionRepository = NoDraftTransactions(),
                 importRepository = EmptyImportGateway(),
@@ -315,6 +320,100 @@ class TabPagerTest {
         assertEquals(1, transactions.seenFilters.single().categoryId)
     }
 
+    // --- The dashboard pie's jump (ADR-0011, ticket #74, web issue #137) ---
+
+    /** The pie legend's row for [name]: one button, named for TalkBack
+     * with the Category, its figure and the pie's month. */
+    private fun pieRow(name: String): SemanticsNodeInteraction =
+        composeRule.onNode(
+            hasContentDescription("$name, ", substring = true) and
+                hasContentDescription("show the transactions of", substring = true) and
+                hasClickAction(),
+        )
+
+    @Test
+    fun `a pie row tap opens the ledger filtered to that category and the pie's month in one fetch`() {
+        // The Transactions page has never been visited: the jump seeds its
+        // very first fetch with the Category and the month's first and
+        // last day, and the chips line shows both.
+        val month = Dates.currentMonthInRome()
+        val categories = NamedCategoryGateway(
+            CategoryDto(1, "Food", CategoryType.EXPENSE, null, "#ef4444", "2026-08-01T10:00:00Z"),
+        )
+        val transactions = LedgerTransactionGateway(rows = 10, categoryId = 1)
+        launchShell(
+            categoryRepository = categories,
+            dashboardRepository = PieDashboardGateway(),
+            transactionRepository = transactions,
+        )
+        waitForDashboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasContentDescription("Food, €420.00", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        pieRow("Food").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithContentDescription("Remove Food filter")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Row 01").fetchSemanticsNodes().isNotEmpty()
+        }
+        bottomTab("Transactions").assertIsSelected()
+        assertEquals(1, transactions.fetchCount)
+        val filters = transactions.seenFilters.single()
+        assertEquals(1, filters.categoryId)
+        assertEquals(month.atDay(1).toString(), filters.fromDate)
+        assertEquals(month.atEndOfMonth().toString(), filters.toDate)
+        assertEquals(null, filters.type)
+        assertTrue(!filters.uncategorized)
+        composeRule
+            .onNodeWithContentDescription("Remove ${month.atDay(1)} – ${month.atEndOfMonth()} filter")
+            .assertExists()
+    }
+
+    @Test
+    fun `the Uncategorized pie row jumps an already-open ledger to Uncategorized the side's type and the month`() {
+        val month = Dates.currentMonthInRome()
+        val transactions = LedgerTransactionGateway(rows = 10)
+        launchShell(
+            dashboardRepository = PieDashboardGateway(),
+            transactionRepository = transactions,
+        )
+
+        // The ledger is alive and unfiltered before the jump.
+        composeRule.onNodeWithText("Transactions").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Row 01").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, transactions.fetchCount)
+        composeRule.onNodeWithText("Dashboard").performClick()
+        waitForDashboard()
+
+        // The Incomes side (the pie's toggle is the first on the page).
+        composeRule.onAllNodesWithText("Incomes").onFirst().performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasContentDescription("Uncategorized, €50.00", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        pieRow("Uncategorized").performScrollTo().performClick()
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithContentDescription("Remove Uncategorized filter")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(5_000) { transactions.fetchCount == 2 }
+        bottomTab("Transactions").assertIsSelected()
+        val filters = transactions.seenFilters.last()
+        assertTrue(filters.uncategorized)
+        assertEquals(TransactionType.INCOME, filters.type)
+        assertEquals(null, filters.categoryId)
+        assertEquals(month.atDay(1).toString(), filters.fromDate)
+        assertEquals(month.atEndOfMonth().toString(), filters.toDate)
+        composeRule.onNodeWithContentDescription("Remove Income filter").assertExists()
+    }
+
     @Test
     fun `a frozen wallet row still jumps and lands on the read-only banner with unfreeze and edit beside it`() {
         // Frozen rows keep the same anatomy (web issue #93): the tap
@@ -472,6 +571,26 @@ class TabPagerTest {
             TrendDto(from_month = fromMonth, to_month = toMonth, months = emptyList())
         override suspend fun fetchBudget(month: String?): BudgetDto =
             BudgetDto(month = "2026-08", monthly_spendable = "0.00", recurring_incomes_total = "0.00", recurring_costs_total = "0.00", daily_allowance = "0.00", spendable_today = "0.00", remaining_monthly_spendable = "0.00")
+    }
+
+    /** A dashboard whose pies hold rows to jump from, in whatever month is
+     * asked for: Food and Uncategorized on the Expenses side, Uncategorized
+     * alone on the Incomes side — named in English by the backend. */
+    private class PieDashboardGateway : DashboardGateway by EmptyDashboardGateway() {
+        override suspend fun fetchSummary(month: String): DashboardSummaryDto =
+            DashboardSummaryDto(
+                net_worth = "0.00",
+                month = month,
+                income = "50.00",
+                expenses = "500.00",
+                expenses_by_category = listOf(
+                    CategorySliceDto(category_id = 1, name = "Food", color = "#ef4444", amount = "420.00"),
+                    CategorySliceDto(category_id = null, name = "Uncategorized", amount = "80.00"),
+                ),
+                incomes_by_category = listOf(
+                    CategorySliceDto(category_id = null, name = "Uncategorized", amount = "50.00"),
+                ),
+            )
     }
 
     /** The ledger over a seeded list of `Row 01`…`Row NN` expenses,

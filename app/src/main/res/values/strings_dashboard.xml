@@ -20,6 +20,8 @@
     <string name="dashboard_pie_title_incomes">%1$s · Incomes by Category</string>
     <string name="dashboard_pie_no_expenses">No expenses recorded in %1$s.</string>
     <string name="dashboard_pie_no_incomes">No incomes recorded in %1$s.</string>
+    <!-- A pie legend row's TalkBack name (ticket #74): the Category, its "€amount · share%" figure, the pie's month. -->
+    <string name="dashboard_pie_row_label">%1$s, %2$s: show the transactions of %3$s</string>
     <string name="dashboard_trend_title_expenses">Expenses Trend · %1$s – %2$s</string>
     <string name="dashboard_trend_title_incomes">Incomes Trend · %1$s – %2$s</string>
     <string name="dashboard_trend_title_savings">Savings Trend · %1$s – %2$s</string>

@@ -57,7 +57,9 @@ import com.budjetame.android.data.wallet.ApiWalletRepository
 import com.budjetame.android.data.wallet.WalletGateway
 import com.budjetame.android.ui.categories.CategoryFields
 import com.budjetame.android.ui.common.AmountInputMessages
+import com.budjetame.android.ui.common.LedgerDateRange
 import com.budjetame.android.ui.common.LedgerJump
+import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.english
 import com.budjetame.android.ui.undo.DeletedEntity
 import com.budjetame.android.ui.undo.UndoSink
@@ -981,6 +983,216 @@ class TransactionsViewModelTest {
         assertEquals(listOf(1), state.transactions.map { it.id })
     }
 
+    // --- The dashboard pie's jump (ticket #74, web issue #137): the one
+    // jump that carries dates, and for the Uncategorized row a type ---
+
+    private val december = LedgerDateRange(from = "2026-12-01", to = "2026-12-31")
+
+    @Test
+    fun `a seed pie jump loads the Category and the month in one fetch`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-11-30", walletId = 1, categoryId = 3)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-12-01", walletId = 1, categoryId = 3)
+        transactionStore += transaction(3, TransactionType.EXPENSE, "3.00", "2026-12-31", walletId = 1, categoryId = 3)
+        transactionStore += transaction(4, TransactionType.EXPENSE, "4.00", "2027-01-01", walletId = 1, categoryId = 3)
+        transactionStore += transaction(5, TransactionType.EXPENSE, "5.00", "2026-12-15", walletId = 1)
+
+        createViewModel(seed = LedgerJump.Category(3, december))
+        awaitLedgerFetches(1)
+        runBlocking { withTimeout(5_000) { viewModel.uiState.first { !it.loading } } }
+
+        // The very first fetch already carries the Category and the month:
+        // the month's first and last day are both inside it.
+        assertEquals(1, ledgerFetchCount())
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.single()
+        assertEquals("3", ledger.query["category_id"])
+        assertEquals("2026-12-01", ledger.query["from_date"])
+        assertEquals("2026-12-31", ledger.query["to_date"])
+        assertNull(ledger.query["type"])
+        assertNull(ledger.query["uncategorized"])
+        val state = viewModel.uiState.value
+        assertEquals(setOf(2, 3), state.transactions.map { it.id }.toSet())
+        // The Category chip and the one date-range chip, each clearable.
+        assertEquals(
+            listOf(
+                FilterChipSpec(FilterChipKey.CATEGORY, UiText.Raw("Food")),
+                FilterChipSpec(FilterChipKey.DATES, UiText.Raw("2026-12-01 – 2026-12-31")),
+            ),
+            activeFilterChips(state),
+        )
+
+        // The screen's apply-and-consume on a seeded visit is a no-op.
+        viewModel.applyLedgerJump(LedgerJump.Category(3, december))
+        assertEquals(1, ledgerFetchCount())
+    }
+
+    @Test
+    fun `a seed Uncategorized pie jump loads Uncategorized the side's type and the month in one fetch`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-10", walletId = 1)
+        transactionStore += transaction(2, TransactionType.INCOME, "2.00", "2026-12-11", walletId = 1)
+        transactionStore += transaction(3, TransactionType.EXPENSE, "3.00", "2026-12-12", walletId = 1, categoryId = 3)
+        transactionStore += transaction(4, TransactionType.INCOME, "4.00", "2026-11-30", walletId = 1)
+
+        createViewModel(seed = LedgerJump.Uncategorized(CategoryType.INCOME, december))
+        awaitLedgerFetches(1)
+        runBlocking { withTimeout(5_000) { viewModel.uiState.first { !it.loading } } }
+
+        assertEquals(1, ledgerFetchCount())
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.single()
+        assertEquals("true", ledger.query["uncategorized"])
+        assertEquals("income", ledger.query["type"])
+        assertEquals("2026-12-01", ledger.query["from_date"])
+        assertEquals("2026-12-31", ledger.query["to_date"])
+        assertNull(ledger.query["category_id"])
+        val state = viewModel.uiState.value
+        assertEquals(listOf(2), state.transactions.map { it.id })
+        assertEquals(
+            listOf(FilterChipKey.TYPE, FilterChipKey.CATEGORY, FilterChipKey.DATES),
+            activeFilterChips(state).map { it.key },
+        )
+
+        viewModel.applyLedgerJump(LedgerJump.Uncategorized(CategoryType.INCOME, december))
+        assertEquals(1, ledgerFetchCount())
+
+        // Each chip clears its own filter and nothing else.
+        viewModel.onFilterTypeChange(null)
+        awaitLedgerFetches(2)
+        assertTrue(viewModel.uiState.value.filterUncategorized)
+        assertEquals("2026-12-01", viewModel.uiState.value.filterFromDate)
+        viewModel.clearFilterDates()
+        awaitLedgerFetches(3)
+        assertTrue(viewModel.uiState.value.filterUncategorized)
+        viewModel.onFilterCategoryChange(null)
+        awaitLedgerFetches(4)
+        assertFalse(viewModel.uiState.value.filtersActive)
+    }
+
+    @Test
+    fun `an applied pie jump replaces the filters the type and the search and closes the panel in one refetch`() {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "0.00"))
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-05", walletId = 1, categoryId = 3)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-10-05", walletId = 1, categoryId = 3)
+
+        createViewModel()
+        awaitLedgerFetches(1)
+        viewModel.onFilterWalletChange(1)
+        awaitLedgerFetches(2)
+        viewModel.onFilterTypeChange(TransactionType.TRANSFER)
+        awaitLedgerFetches(3)
+        viewModel.onFilterFromDateChange("2026-01-01")
+        awaitLedgerFetches(4)
+        viewModel.onSearchChange("rent")
+        awaitLedgerFetches(5)
+        viewModel.toggleFilters()
+
+        viewModel.applyLedgerJump(LedgerJump.Category(3, december))
+        awaitLedgerFetches(6)
+        runBlocking {
+            withTimeout(5_000) {
+                viewModel.uiState.first { it.transactions.map { t -> t.id } == listOf(1) }
+            }
+        }
+
+        assertEquals(6, ledgerFetchCount())
+        val state = viewModel.uiState.value
+        assertNull(state.filterWalletId)
+        assertNull(state.filterType)
+        assertFalse(state.filterUncategorized)
+        assertEquals(3, state.filterCategoryId)
+        assertEquals("2026-12-01", state.filterFromDate)
+        assertEquals("2026-12-31", state.filterToDate)
+        assertTrue(state.search.isEmpty())
+        assertTrue(state.searchNeedle.isEmpty())
+        assertFalse(state.filtersOpen)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("3", ledger.query["category_id"])
+        assertEquals("2026-12-01", ledger.query["from_date"])
+        assertEquals("2026-12-31", ledger.query["to_date"])
+        assertNull(ledger.query["wallet_id"])
+        assertNull(ledger.query["type"])
+        assertNull(ledger.query["q"])
+    }
+
+    @Test
+    fun `an applied Uncategorized pie jump replaces a picked Category and type`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-05", walletId = 1)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-12-06", walletId = 1, categoryId = 3)
+
+        createViewModel(seed = LedgerJump.Category(3, december))
+        awaitLedgerFetches(1)
+
+        viewModel.applyLedgerJump(LedgerJump.Uncategorized(CategoryType.EXPENSE, december))
+        awaitLedgerFetches(2)
+        runBlocking {
+            withTimeout(5_000) {
+                viewModel.uiState.first { it.transactions.map { t -> t.id } == listOf(1) }
+            }
+        }
+
+        val state = viewModel.uiState.value
+        assertNull(state.filterCategoryId)
+        assertTrue(state.filterUncategorized)
+        assertEquals(TransactionType.EXPENSE, state.filterType)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("true", ledger.query["uncategorized"])
+        assertEquals("expense", ledger.query["type"])
+        assertNull(ledger.query["category_id"])
+    }
+
+    @Test
+    fun `a Categories screen jump carries no dates and clears the ones a pie jump left`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-05", walletId = 1, categoryId = 3)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-10-05", walletId = 1, categoryId = 3)
+
+        createViewModel(seed = LedgerJump.Category(3, december))
+        awaitLedgerFetches(1)
+
+        // The same Category, all time: not the state the pie jump left, so
+        // it refetches — and the dates are gone.
+        viewModel.applyLedgerJump(LedgerJump.Category(3))
+        awaitLedgerFetches(2)
+        runBlocking {
+            withTimeout(5_000) {
+                viewModel.uiState.first { it.transactions.map { t -> t.id }.toSet() == setOf(1, 2) }
+            }
+        }
+
+        val state = viewModel.uiState.value
+        assertEquals(3, state.filterCategoryId)
+        assertNull(state.filterFromDate)
+        assertNull(state.filterToDate)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("3", ledger.query["category_id"])
+        assertNull(ledger.query["from_date"])
+        assertNull(ledger.query["to_date"])
+    }
+
+    @Test
+    fun `a Wallet jump clears the type and Uncategorized an Uncategorized pie jump left`() {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "0.00"))
+
+        createViewModel(seed = LedgerJump.Uncategorized(CategoryType.EXPENSE, december))
+        awaitLedgerFetches(1)
+
+        viewModel.applyLedgerJump(LedgerJump.Wallet(1))
+        awaitLedgerFetches(2)
+
+        val state = viewModel.uiState.value
+        assertEquals(1, state.filterWalletId)
+        assertFalse(state.filterUncategorized)
+        assertNull(state.filterType)
+        assertNull(state.filterFromDate)
+        assertNull(state.filterToDate)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("1", ledger.query["wallet_id"])
+        assertNull(ledger.query["uncategorized"])
+        assertNull(ledger.query["type"])
+        assertNull(ledger.query["from_date"])
+    }
 
     private fun transaction(
         id: Int,
