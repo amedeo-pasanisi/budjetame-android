@@ -6,6 +6,7 @@ import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.TransactionDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
+import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.util.Money
 import java.util.Locale
@@ -47,7 +48,7 @@ fun transactionTitle(transaction: TransactionDto, categoryName: String?): UiText
     val description = descriptionText(transaction.description)
     val lead: UiText? = when {
         categoryName != null -> UiText.Raw(categoryName)
-        transaction.type == TransactionType.EXPENSE -> UiText.of(R.string.transactions_uncategorized)
+        transaction.type == TransactionType.EXPENSE -> UiText.of(R.string.common_uncategorized)
         else -> null
     }
     return when {
@@ -110,12 +111,48 @@ fun isEditable(transaction: TransactionDto, wallets: List<WalletDto>): Boolean =
     transaction.type != TransactionType.OPENING_BALANCE && !isOnFrozenWallet(transaction, wallets)
 
 /**
- * The filtered line's chip keys (web issue #92, ticket #35): the five
- * panel filters collapse into at most four chips — the date range's From
- * and To merge into one — and each key routes its chip's ✕ to the single
- * filter (or the date pair) it clears.
+ * The filtered line's chip keys (web issue #92, ticket #35; the type since
+ * web issue #136): the panel filters collapse into at most five chips —
+ * the date range's From and To merge into one, and Uncategorized is the
+ * Category chip — and each key routes its chip's ✕ to the single filter
+ * (or the date pair) it clears.
  */
-enum class FilterChipKey { WALLET, CATEGORY, DATES, RECURRING }
+enum class FilterChipKey { WALLET, TYPE, CATEGORY, DATES, RECURRING }
+
+/** The Type filter's options (web issue #136), in the order the panel
+ * lists them — all four Transaction types. */
+val LEDGER_FILTER_TYPES: List<TransactionType> = listOf(
+    TransactionType.EXPENSE,
+    TransactionType.INCOME,
+    TransactionType.TRANSFER,
+    TransactionType.OPENING_BALANCE,
+)
+
+/** A Type filter option's label, the Type chip's too (web issue #136). */
+fun ledgerTypeFilterLabel(type: TransactionType): UiText = UiText.of(
+    when (type) {
+        TransactionType.EXPENSE -> R.string.transactions_filter_type_expense
+        TransactionType.INCOME -> R.string.transactions_filter_type_income
+        TransactionType.TRANSFER -> R.string.transactions_filter_type_transfer
+        TransactionType.OPENING_BALANCE -> R.string.transactions_filter_type_opening_balance
+    },
+)
+
+/**
+ * The Category filter's collapsed field text: "Uncategorized" for its own
+ * entry (web issue #136), the picked Category's option label, else "All
+ * categories" — also for a held pick the loaded list does not know.
+ */
+fun categoryFilterFieldLabel(state: TransactionsViewModel.UiState): UiText {
+    val allCategories = UiText.of(R.string.transactions_filter_all_categories)
+    return when (val choice = state.filterCategory) {
+        CategoryFilter.All -> allCategories
+        CategoryFilter.Uncategorized -> UiText.of(R.string.common_uncategorized)
+        is CategoryFilter.One -> state.categories.find { it.id == choice.categoryId }
+            ?.let { UiText.Raw(categoryFilterLabel(it.name, it.icon)) }
+            ?: allCategories
+    }
+}
 
 /** One filtered-line chip: which filter it stands for and its label. */
 data class FilterChipSpec(val key: FilterChipKey, val label: UiText)
@@ -136,12 +173,12 @@ fun filterDateChipLabel(fromDate: String?, toDate: String?): UiText? = when {
 
 /**
  * The filtered chips line's chips (web issue #92, ticket #35), in the
- * web's order — wallet, category, the merged date range, the recurring
- * definition — labelled with the plain names read from the already-loaded
- * lists (the balance/frozen marks belong to the panel options). A set
- * filter whose entity the lists do not know (still loading, or vanished)
- * shows no chip — the line's visibility is the five filters' own count,
- * like the web.
+ * web's order — wallet, type, category (a Category or Uncategorized), the
+ * merged date range, the recurring definition — labelled with the plain
+ * names read from the already-loaded lists (the balance/frozen marks
+ * belong to the panel options). A set filter whose entity the lists do
+ * not know (still loading, or vanished) shows no chip — the line's
+ * visibility is the panel filters' own count, like the web.
  */
 fun activeFilterChips(state: TransactionsViewModel.UiState): List<FilterChipSpec> = buildList {
     state.filterWalletId?.let { id ->
@@ -149,10 +186,20 @@ fun activeFilterChips(state: TransactionsViewModel.UiState): List<FilterChipSpec
             add(FilterChipSpec(FilterChipKey.WALLET, UiText.Raw(name)))
         }
     }
-    state.filterCategoryId?.let { id ->
-        state.categories.find { it.id == id }?.name?.let { name ->
-            add(FilterChipSpec(FilterChipKey.CATEGORY, UiText.Raw(name)))
-        }
+    // The Type chip (web issue #136) needs no lookup: its label is copy.
+    state.filterType?.let { type ->
+        add(FilterChipSpec(FilterChipKey.TYPE, ledgerTypeFilterLabel(type)))
+    }
+    when (val choice = state.filterCategory) {
+        CategoryFilter.All -> Unit
+        // Uncategorized is the Category chip too (web issue #136), under
+        // the word the dashboard pie uses for the same rows.
+        CategoryFilter.Uncategorized ->
+            add(FilterChipSpec(FilterChipKey.CATEGORY, UiText.of(R.string.common_uncategorized)))
+        is CategoryFilter.One ->
+            state.categories.find { it.id == choice.categoryId }?.name?.let { name ->
+                add(FilterChipSpec(FilterChipKey.CATEGORY, UiText.Raw(name)))
+            }
     }
     filterDateChipLabel(state.filterFromDate, state.filterToDate)?.let { label ->
         add(FilterChipSpec(FilterChipKey.DATES, label))

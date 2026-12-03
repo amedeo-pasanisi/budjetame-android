@@ -11,6 +11,11 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **Transactions** — the Filters panel has a Type filter and an Uncategorized entry, as on the web app. Type is All types / Expense / Income / Transfer / Opening Balance; the Category filter is now All categories / Uncategorized ("Senza categoria") / each Category, where Uncategorized shows the Expenses and Incomes that have no Category — never a Transfer or an Opening Balance. Each shows its own chip on the filtered line, with an ✕, and both "Clear all filters" and "Clear all" clear them. The two never contradict each other: a chosen Type greys out the Categories of the other type, Transfer and Opening Balance disable the Category filter, a chosen Category greys out every Type but its own, and Uncategorized leaves Expense and Income; to get out of a constrained choice, clear the other filter first. Export to Excel honours both (Opening Balances are never exported, so that Type exports no rows), and a jump from a Wallet, Category or Recurring row resets the Type along with the other filters (#73, web #136).
+- **Dashboard** — the rows under the category pie open the ledger, as on the web app. Tapping a row, on the Expenses or the Incomes side, opens the Transactions tab filtered to that row's Category and to the month the pie is showing, from its first day to its last, so the listed Transactions are the ones behind the row's figure. The Uncategorized row jumps to that month's Uncategorized Expenses or Incomes, whichever side was showing. The month arrives as the ordinary From/To filter and its "from – to" chip, next to the Category chip (and the Type chip for Uncategorized), each with its own ✕. Like every jump it replaces the previous filters, Type and search and closes the Filters panel. The month is copied once: the pie's month and the ledger's dates change independently afterwards, and a jump from the Categories screen still carries no dates. Each row is one button for TalkBack; the slices are not tappable. The Uncategorized row now reads "Senza categoria" in Italian, the same word as the ledger's filter (#74, web #137).
+
 ## [v1.13.0] — 2026-12-02
 
 ### Added

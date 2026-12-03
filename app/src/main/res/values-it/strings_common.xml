@@ -9,4 +9,5 @@
     <string name="common_edit">Modifica</string>
     <string name="common_retry">Riprova</string>
     <string name="common_loading">Caricamento…</string>
+    <string name="common_uncategorized">Senza categoria</string>
 </resources>

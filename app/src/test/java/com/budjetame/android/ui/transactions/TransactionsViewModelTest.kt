@@ -47,6 +47,7 @@ import com.budjetame.android.data.recurringincome.ApiRecurringIncomeRepository
 import com.budjetame.android.data.recurringincome.RecurringIncomeDraft
 import com.budjetame.android.data.recurringincome.RecurringIncomeGateway
 import com.budjetame.android.data.transaction.ApiTransactionRepository
+import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.LatLng
 import com.budjetame.android.data.transaction.Place
@@ -57,7 +58,9 @@ import com.budjetame.android.data.wallet.ApiWalletRepository
 import com.budjetame.android.data.wallet.WalletGateway
 import com.budjetame.android.ui.categories.CategoryFields
 import com.budjetame.android.ui.common.AmountInputMessages
+import com.budjetame.android.ui.common.LedgerDateRange
 import com.budjetame.android.ui.common.LedgerJump
+import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.english
 import com.budjetame.android.ui.undo.DeletedEntity
 import com.budjetame.android.ui.undo.UndoSink
@@ -87,6 +90,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -320,6 +324,27 @@ class TransactionsViewModelTest {
             }
         }
         query["category_id"]?.let { id -> filtered = filtered.filter { it.category_id == id.toInt() } }
+        // Web issue #136: the wire names a type by the backend's enum value,
+        // and Uncategorized is the Expenses and Incomes with no Category —
+        // never a Transfer or an Opening Balance, whatever `type` says.
+        query["type"]?.let { type ->
+            val wire = mapOf(
+                "expense" to TransactionType.EXPENSE,
+                "income" to TransactionType.INCOME,
+                "transfer" to TransactionType.TRANSFER,
+                "opening_balance" to TransactionType.OPENING_BALANCE,
+            )
+            val wanted = wire[type] ?: return jsonResponse(422, """{"detail":"bad type"}""")
+            filtered = filtered.filter { it.type == wanted }
+        }
+        when (query["uncategorized"]) {
+            null, "false" -> Unit
+            "true" -> filtered = filtered.filter {
+                it.category_id == null &&
+                    (it.type == TransactionType.EXPENSE || it.type == TransactionType.INCOME)
+            }
+            else -> return jsonResponse(422, """{"detail":"bad uncategorized"}""")
+        }
         query["from_date"]?.let { bound -> filtered = filtered.filter { it.date >= bound } }
         query["to_date"]?.let { bound -> filtered = filtered.filter { it.date <= bound } }
         query["recurring_cost_id"]?.let { id ->
@@ -825,7 +850,7 @@ class TransactionsViewModelTest {
         // state already matches, so the call is a no-op — no second fetch.
         viewModel.applyLedgerJump(LedgerJump.Category(3))
         assertEquals(1, ledgerFetchCount())
-        assertEquals(3, viewModel.uiState.value.filterCategoryId)
+        assertEquals(CategoryFilter.One(3), viewModel.uiState.value.filterCategory)
         assertTrue(viewModel.uiState.value.search.isEmpty())
     }
 
@@ -859,7 +884,7 @@ class TransactionsViewModelTest {
 
         val state = viewModel.uiState.value
         assertNull(state.filterWalletId)
-        assertEquals(3, state.filterCategoryId)
+        assertEquals(CategoryFilter.One(3), state.filterCategory)
         assertNull(state.filterFromDate)
         assertNull(state.filterToDate)
         assertNull(state.filterRecurring)
@@ -944,7 +969,7 @@ class TransactionsViewModelTest {
 
         val state = viewModel.uiState.value
         assertNull(state.filterWalletId)
-        assertNull(state.filterCategoryId)
+        assertEquals(CategoryFilter.All, state.filterCategory)
         assertNull(state.filterFromDate)
         assertNull(state.filterToDate)
         assertEquals(
@@ -960,6 +985,214 @@ class TransactionsViewModelTest {
         assertEquals(listOf(1), state.transactions.map { it.id })
     }
 
+    // --- The dashboard pie's jump (ticket #74, web issue #137): the one
+    // jump that carries dates, and for the Uncategorized row a type ---
+
+    private val december = LedgerDateRange(from = "2026-12-01", to = "2026-12-31")
+
+    @Test
+    fun `a seed pie jump loads the Category and the month in one fetch`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-11-30", walletId = 1, categoryId = 3)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-12-01", walletId = 1, categoryId = 3)
+        transactionStore += transaction(3, TransactionType.EXPENSE, "3.00", "2026-12-31", walletId = 1, categoryId = 3)
+        transactionStore += transaction(4, TransactionType.EXPENSE, "4.00", "2027-01-01", walletId = 1, categoryId = 3)
+        transactionStore += transaction(5, TransactionType.EXPENSE, "5.00", "2026-12-15", walletId = 1)
+
+        createViewModel(seed = LedgerJump.Category(3, december))
+        awaitLedgerFetches(1)
+        runBlocking { withTimeout(5_000) { viewModel.uiState.first { !it.loading } } }
+
+        // The very first fetch already carries the Category and the month:
+        // the month's first and last day are both inside it.
+        assertEquals(1, ledgerFetchCount())
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.single()
+        assertEquals("3", ledger.query["category_id"])
+        assertEquals("2026-12-01", ledger.query["from_date"])
+        assertEquals("2026-12-31", ledger.query["to_date"])
+        assertNull(ledger.query["type"])
+        assertNull(ledger.query["uncategorized"])
+        val state = viewModel.uiState.value
+        assertEquals(setOf(2, 3), state.transactions.map { it.id }.toSet())
+        // The Category chip and the one date-range chip, each clearable.
+        assertEquals(
+            listOf(
+                FilterChipSpec(FilterChipKey.CATEGORY, UiText.Raw("Food")),
+                FilterChipSpec(FilterChipKey.DATES, UiText.Raw("2026-12-01 – 2026-12-31")),
+            ),
+            activeFilterChips(state),
+        )
+
+        // The screen's apply-and-consume on a seeded visit is a no-op.
+        viewModel.applyLedgerJump(LedgerJump.Category(3, december))
+        assertEquals(1, ledgerFetchCount())
+    }
+
+    @Test
+    fun `a seed Uncategorized pie jump loads Uncategorized the side's type and the month in one fetch`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-10", walletId = 1)
+        transactionStore += transaction(2, TransactionType.INCOME, "2.00", "2026-12-11", walletId = 1)
+        transactionStore += transaction(3, TransactionType.EXPENSE, "3.00", "2026-12-12", walletId = 1, categoryId = 3)
+        transactionStore += transaction(4, TransactionType.INCOME, "4.00", "2026-11-30", walletId = 1)
+
+        createViewModel(seed = LedgerJump.Uncategorized(CategoryType.INCOME, december))
+        awaitLedgerFetches(1)
+        runBlocking { withTimeout(5_000) { viewModel.uiState.first { !it.loading } } }
+
+        assertEquals(1, ledgerFetchCount())
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.single()
+        assertEquals("true", ledger.query["uncategorized"])
+        assertEquals("income", ledger.query["type"])
+        assertEquals("2026-12-01", ledger.query["from_date"])
+        assertEquals("2026-12-31", ledger.query["to_date"])
+        assertNull(ledger.query["category_id"])
+        val state = viewModel.uiState.value
+        assertEquals(listOf(2), state.transactions.map { it.id })
+        assertEquals(
+            listOf(FilterChipKey.TYPE, FilterChipKey.CATEGORY, FilterChipKey.DATES),
+            activeFilterChips(state).map { it.key },
+        )
+
+        viewModel.applyLedgerJump(LedgerJump.Uncategorized(CategoryType.INCOME, december))
+        assertEquals(1, ledgerFetchCount())
+
+        // Each chip clears its own filter and nothing else.
+        viewModel.onFilterTypeChange(null)
+        awaitLedgerFetches(2)
+        assertEquals(CategoryFilter.Uncategorized, viewModel.uiState.value.filterCategory)
+        assertEquals("2026-12-01", viewModel.uiState.value.filterFromDate)
+        viewModel.clearFilterDates()
+        awaitLedgerFetches(3)
+        assertEquals(CategoryFilter.Uncategorized, viewModel.uiState.value.filterCategory)
+        viewModel.onFilterCategoryChange(null)
+        awaitLedgerFetches(4)
+        assertFalse(viewModel.uiState.value.filtersActive)
+    }
+
+    @Test
+    fun `an applied pie jump replaces the filters the type and the search and closes the panel in one refetch`() {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "0.00"))
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-05", walletId = 1, categoryId = 3)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-10-05", walletId = 1, categoryId = 3)
+
+        createViewModel()
+        awaitLedgerFetches(1)
+        viewModel.onFilterWalletChange(1)
+        awaitLedgerFetches(2)
+        viewModel.onFilterTypeChange(TransactionType.TRANSFER)
+        awaitLedgerFetches(3)
+        viewModel.onFilterFromDateChange("2026-01-01")
+        awaitLedgerFetches(4)
+        viewModel.onSearchChange("rent")
+        awaitLedgerFetches(5)
+        viewModel.toggleFilters()
+
+        viewModel.applyLedgerJump(LedgerJump.Category(3, december))
+        awaitLedgerFetches(6)
+        runBlocking {
+            withTimeout(5_000) {
+                viewModel.uiState.first { it.transactions.map { t -> t.id } == listOf(1) }
+            }
+        }
+
+        assertEquals(6, ledgerFetchCount())
+        val state = viewModel.uiState.value
+        assertNull(state.filterWalletId)
+        assertNull(state.filterType)
+        assertEquals(CategoryFilter.One(3), state.filterCategory)
+        assertEquals("2026-12-01", state.filterFromDate)
+        assertEquals("2026-12-31", state.filterToDate)
+        assertTrue(state.search.isEmpty())
+        assertTrue(state.searchNeedle.isEmpty())
+        assertFalse(state.filtersOpen)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("3", ledger.query["category_id"])
+        assertEquals("2026-12-01", ledger.query["from_date"])
+        assertEquals("2026-12-31", ledger.query["to_date"])
+        assertNull(ledger.query["wallet_id"])
+        assertNull(ledger.query["type"])
+        assertNull(ledger.query["q"])
+    }
+
+    @Test
+    fun `an applied Uncategorized pie jump replaces a picked Category and type`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-05", walletId = 1)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-12-06", walletId = 1, categoryId = 3)
+
+        createViewModel(seed = LedgerJump.Category(3, december))
+        awaitLedgerFetches(1)
+
+        viewModel.applyLedgerJump(LedgerJump.Uncategorized(CategoryType.EXPENSE, december))
+        awaitLedgerFetches(2)
+        runBlocking {
+            withTimeout(5_000) {
+                viewModel.uiState.first { it.transactions.map { t -> t.id } == listOf(1) }
+            }
+        }
+
+        val state = viewModel.uiState.value
+        assertEquals(CategoryFilter.Uncategorized, state.filterCategory)
+        assertEquals(TransactionType.EXPENSE, state.filterType)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("true", ledger.query["uncategorized"])
+        assertEquals("expense", ledger.query["type"])
+        assertNull(ledger.query["category_id"])
+    }
+
+    @Test
+    fun `a Categories screen jump carries no dates and clears the ones a pie jump left`() {
+        seedCategories(category(3, "Food", CategoryType.EXPENSE))
+        transactionStore += transaction(1, TransactionType.EXPENSE, "1.00", "2026-12-05", walletId = 1, categoryId = 3)
+        transactionStore += transaction(2, TransactionType.EXPENSE, "2.00", "2026-10-05", walletId = 1, categoryId = 3)
+
+        createViewModel(seed = LedgerJump.Category(3, december))
+        awaitLedgerFetches(1)
+
+        // The same Category, all time: not the state the pie jump left, so
+        // it refetches — and the dates are gone.
+        viewModel.applyLedgerJump(LedgerJump.Category(3))
+        awaitLedgerFetches(2)
+        runBlocking {
+            withTimeout(5_000) {
+                viewModel.uiState.first { it.transactions.map { t -> t.id }.toSet() == setOf(1, 2) }
+            }
+        }
+
+        val state = viewModel.uiState.value
+        assertEquals(CategoryFilter.One(3), state.filterCategory)
+        assertNull(state.filterFromDate)
+        assertNull(state.filterToDate)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("3", ledger.query["category_id"])
+        assertNull(ledger.query["from_date"])
+        assertNull(ledger.query["to_date"])
+    }
+
+    @Test
+    fun `a Wallet jump clears the type and Uncategorized an Uncategorized pie jump left`() {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "0.00"))
+
+        createViewModel(seed = LedgerJump.Uncategorized(CategoryType.EXPENSE, december))
+        awaitLedgerFetches(1)
+
+        viewModel.applyLedgerJump(LedgerJump.Wallet(1))
+        awaitLedgerFetches(2)
+
+        val state = viewModel.uiState.value
+        assertEquals(1, state.filterWalletId)
+        assertEquals(CategoryFilter.All, state.filterCategory)
+        assertNull(state.filterType)
+        assertNull(state.filterFromDate)
+        assertNull(state.filterToDate)
+        val ledger = calls.filter { it.method == "GET" && it.path == "/api/transactions" }.last()
+        assertEquals("1", ledger.query["wallet_id"])
+        assertNull(ledger.query["uncategorized"])
+        assertNull(ledger.query["type"])
+        assertNull(ledger.query["from_date"])
+    }
 
     private fun transaction(
         id: Int,
@@ -1233,6 +1466,404 @@ class TransactionsViewModelTest {
         withTimeout(5_000) {
             while (listCalls().size < 3) delay(10)
         }
+    }
+
+    // --- Type filter and Uncategorized (web issue #136) ---
+
+    /** One row of each Transaction type, plus a categorized Expense and
+     * Income: ids 1–2 Expenses (1 uncategorized, 2 Food), 3–4 Incomes
+     * (3 uncategorized, 4 Salary), 5 a Transfer, 6 an Opening Balance. */
+    private fun seedEveryType() {
+        seedWallets(
+            wallet(1, "Cash", WalletType.CASH, "0.00"),
+            wallet(2, "Card", WalletType.CREDIT_CARD, "0.00"),
+        )
+        seedCategories(
+            category(1, "Food", CategoryType.EXPENSE),
+            category(2, "Salary", CategoryType.INCOME),
+        )
+        seedTransactions(
+            transaction(1, TransactionType.EXPENSE, "5.00", "2026-08-01", walletId = 1),
+            transaction(2, TransactionType.EXPENSE, "6.00", "2026-08-02", walletId = 1, categoryId = 1),
+            transaction(3, TransactionType.INCOME, "7.00", "2026-08-03", walletId = 1),
+            transaction(4, TransactionType.INCOME, "8.00", "2026-08-04", walletId = 1, categoryId = 2),
+            transaction(5, TransactionType.TRANSFER, "9.00", "2026-08-05", sourceWalletId = 1, destinationWalletId = 2),
+            transaction(6, TransactionType.OPENING_BALANCE, "10.00", "2026-08-06", walletId = 2),
+        )
+    }
+
+    private fun shownIds(): List<Int> = viewModel.uiState.value.transactions.map { it.id }
+
+    @Test
+    fun `each type alone narrows the ledger under the backend's own word for it`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+        assertEquals(listOf(6, 5, 4, 3, 2, 1), shownIds())
+
+        val expected = listOf(
+            Triple(TransactionType.EXPENSE, "expense", listOf(2, 1)),
+            Triple(TransactionType.INCOME, "income", listOf(4, 3)),
+            Triple(TransactionType.TRANSFER, "transfer", listOf(5)),
+            Triple(TransactionType.OPENING_BALANCE, "opening_balance", listOf(6)),
+        )
+        for ((type, wire, ids) in expected) {
+            viewModel.onFilterTypeChange(type)
+            awaitListCallWith(mapOf("limit" to "50", "type" to wire))
+            awaitState { it.transactions.map { t -> t.id } == ids }
+            assertTrue(viewModel.uiState.value.filtersActive)
+            // Back to every type before the next pick, so each fetch above
+            // is the one request carrying that type alone.
+            viewModel.onFilterTypeChange(null)
+            awaitState { it.transactions.size == 6 }
+        }
+        assertFalse(viewModel.uiState.value.filtersActive)
+        assertNull(listCalls().last().query["type"])
+    }
+
+    @Test
+    fun `Uncategorized narrows to the Expenses and Incomes with no Category and replaces a picked Category`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterCategoryChange(1)
+        awaitState { it.transactions.map { t -> t.id } == listOf(2) }
+
+        // The Category select's own entry: it takes the picked Category's
+        // place — "one Category" and "no Category" are never both chosen.
+        viewModel.onFilterUncategorized()
+        awaitListCallWith(mapOf("limit" to "50", "uncategorized" to "true"))
+        awaitState { it.transactions.map { t -> t.id } == listOf(3, 1) }
+        val state = viewModel.uiState.value
+        assertEquals(CategoryFilter.Uncategorized, state.filterCategory)
+        assertTrue(state.filtersActive)
+        assertEquals("No transactions match these filters.", state.emptyMessage.english())
+
+        // A Category picked over Uncategorized takes its place back.
+        viewModel.onFilterCategoryChange(2)
+        awaitListCallWith(mapOf("limit" to "50", "category_id" to "2"))
+        awaitState { it.transactions.map { t -> t.id } == listOf(4) }
+        assertEquals(CategoryFilter.One(2), viewModel.uiState.value.filterCategory)
+
+        // "All categories" clears Uncategorized like it clears a Category.
+        viewModel.onFilterUncategorized()
+        awaitState { it.transactions.map { t -> t.id } == listOf(3, 1) }
+        viewModel.onFilterCategoryChange(null)
+        awaitState { it.transactions.size == 6 }
+        assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
+        assertFalse(viewModel.uiState.value.filtersActive)
+    }
+
+    @Test
+    fun `Uncategorized composes with a type and a date range`() = runBlocking {
+        seedEveryType()
+        seedTransactions(
+            transaction(7, TransactionType.EXPENSE, "5.00", "2026-09-01", walletId = 1),
+        )
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterUncategorized()
+        viewModel.onFilterTypeChange(TransactionType.EXPENSE)
+        awaitListCallWith(mapOf("limit" to "50", "uncategorized" to "true", "type" to "expense"))
+        awaitState { it.transactions.map { t -> t.id } == listOf(7, 1) }
+
+        viewModel.onFilterFromDateChange("2026-08-01")
+        viewModel.onFilterToDateChange("2026-08-31")
+        awaitListCallWith(
+            mapOf(
+                "limit" to "50",
+                "uncategorized" to "true",
+                "type" to "expense",
+                "from_date" to "2026-08-01",
+                "to_date" to "2026-08-31",
+            ),
+        )
+        awaitState { it.transactions.map { t -> t.id } == listOf(1) }
+
+        viewModel.onFilterTypeChange(null)
+        viewModel.onFilterTypeChange(TransactionType.INCOME)
+        awaitState { it.transactions.map { t -> t.id } == listOf(3) }
+    }
+
+    @Test
+    fun `reselecting the same type or Uncategorized does not refetch`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterTypeChange(TransactionType.EXPENSE)
+        awaitLedgerFetches(2)
+        viewModel.onFilterUncategorized()
+        awaitLedgerFetches(3)
+
+        viewModel.onFilterTypeChange(TransactionType.EXPENSE)
+        viewModel.onFilterUncategorized()
+        delay(100)
+        assertEquals(3, listCalls().size)
+    }
+
+    // The two filters never contradict each other (CONTEXT.md, Rules).
+
+    @Test
+    fun `with neither chosen every type and every Category is selectable`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        val state = viewModel.uiState.value
+        assertEquals(TransactionType.entries, TransactionType.entries.filter(state::typeSelectable))
+        assertEquals(state.categories, state.categories.filter(state::categorySelectable))
+        assertTrue(state.categoryFilterEnabled)
+    }
+
+    @Test
+    fun `a chosen type leaves only its own Categories selectable and a ruled-out pick is ignored`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterTypeChange(TransactionType.EXPENSE)
+        awaitLedgerFetches(2)
+        val state = viewModel.uiState.value
+        assertEquals(listOf("Food"), state.categories.filter(state::categorySelectable).map { it.name })
+        assertTrue(state.categoryFilterEnabled)
+
+        // Salary is an Income Category: greyed in the select, and a pick
+        // that reaches the ViewModel anyway changes nothing.
+        viewModel.onFilterCategoryChange(2)
+        delay(100)
+        assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
+        assertEquals(2, listCalls().size)
+
+        // Its own Category and Uncategorized both stay available.
+        viewModel.onFilterCategoryChange(1)
+        awaitListCallWith(mapOf("limit" to "50", "type" to "expense", "category_id" to "1"))
+        viewModel.onFilterUncategorized()
+        awaitListCallWith(mapOf("limit" to "50", "type" to "expense", "uncategorized" to "true"))
+    }
+
+    @Test
+    fun `Transfer and Opening Balance leave the Category filter disabled and empty`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        val types = listOf(TransactionType.TRANSFER, TransactionType.OPENING_BALANCE)
+        for ((index, type) in types.withIndex()) {
+            viewModel.onFilterTypeChange(type)
+            // The initial load plus one fetch per type pick so far.
+            awaitLedgerFetches(index + 2)
+            val state = viewModel.uiState.value
+            assertFalse(state.categoryFilterEnabled)
+            assertTrue(state.categories.none(state::categorySelectable))
+
+            val before = listCalls().size
+            viewModel.onFilterCategoryChange(1)
+            viewModel.onFilterUncategorized()
+            delay(100)
+            assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
+            assertEquals(before, listCalls().size)
+        }
+    }
+
+    @Test
+    fun `a chosen Category leaves only its own type selectable and a ruled-out pick is ignored`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterCategoryChange(2)
+        awaitLedgerFetches(2)
+        val state = viewModel.uiState.value
+        assertEquals(listOf(TransactionType.INCOME), TransactionType.entries.filter(state::typeSelectable))
+
+        for (type in listOf(TransactionType.EXPENSE, TransactionType.TRANSFER, TransactionType.OPENING_BALANCE)) {
+            viewModel.onFilterTypeChange(type)
+        }
+        delay(100)
+        assertNull(viewModel.uiState.value.filterType)
+        assertEquals(CategoryFilter.One(2), viewModel.uiState.value.filterCategory)
+        assertEquals(2, listCalls().size)
+
+        viewModel.onFilterTypeChange(TransactionType.INCOME)
+        awaitListCallWith(mapOf("limit" to "50", "type" to "income", "category_id" to "2"))
+
+        // The way out of a constrained choice is clearing the other filter
+        // first: with the Category gone, every type is back.
+        viewModel.onFilterCategoryChange(null)
+        awaitState { it.filterCategory == CategoryFilter.All }
+        val cleared = viewModel.uiState.value
+        assertEquals(TransactionType.entries, TransactionType.entries.filter(cleared::typeSelectable))
+    }
+
+    @Test
+    fun `Uncategorized leaves only Expense and Income selectable`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterUncategorized()
+        awaitLedgerFetches(2)
+        val state = viewModel.uiState.value
+        assertEquals(
+            setOf(TransactionType.EXPENSE, TransactionType.INCOME),
+            TransactionType.entries.filter(state::typeSelectable).toSet(),
+        )
+
+        viewModel.onFilterTypeChange(TransactionType.TRANSFER)
+        viewModel.onFilterTypeChange(TransactionType.OPENING_BALANCE)
+        delay(100)
+        assertNull(viewModel.uiState.value.filterType)
+        assertEquals(CategoryFilter.Uncategorized, viewModel.uiState.value.filterCategory)
+        assertEquals(2, listCalls().size)
+    }
+
+    @Test
+    fun `a chosen Category the list does not know rules out every type until it is cleared`() = runBlocking {
+        seedEveryType()
+        // A jump to a Category that has since vanished: the filter is held,
+        // its type unknown — no type can be picked against it.
+        createViewModel(seed = LedgerJump.Category(99))
+        awaitLoaded()
+
+        val state = viewModel.uiState.value
+        assertTrue(TransactionType.entries.none(state::typeSelectable))
+        viewModel.onFilterTypeChange(TransactionType.EXPENSE)
+        delay(100)
+        assertNull(viewModel.uiState.value.filterType)
+    }
+
+    @Test
+    fun `both clear actions clear the type and Uncategorized`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterTypeChange(TransactionType.EXPENSE)
+        viewModel.onFilterUncategorized()
+        awaitState { it.transactions.map { t -> t.id } == listOf(1) }
+        awaitLedgerFetches(3)
+
+        viewModel.clearPanelFilters()
+        awaitLedgerFetches(4)
+        awaitState { it.transactions.size == 6 }
+        var state = viewModel.uiState.value
+        assertNull(state.filterType)
+        assertEquals(CategoryFilter.All, state.filterCategory)
+        assertFalse(state.filtersActive)
+        assertEquals(mapOf("limit" to "50"), listCalls().last().query)
+
+        viewModel.onFilterTypeChange(TransactionType.INCOME)
+        viewModel.onFilterUncategorized()
+        awaitState { it.transactions.map { t -> t.id } == listOf(3) }
+        awaitLedgerFetches(6)
+
+        viewModel.clearFiltersAndSearch()
+        awaitLedgerFetches(7)
+        awaitState { it.transactions.size == 6 }
+        state = viewModel.uiState.value
+        assertNull(state.filterType)
+        assertEquals(CategoryFilter.All, state.filterCategory)
+        assertEquals(mapOf("limit" to "50"), listCalls().last().query)
+    }
+
+    @Test
+    fun `a type alone is enough for the clear actions to act`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterTypeChange(TransactionType.TRANSFER)
+        awaitLedgerFetches(2)
+        viewModel.clearPanelFilters()
+        awaitLedgerFetches(3)
+        assertNull(viewModel.uiState.value.filterType)
+
+        viewModel.onFilterUncategorized()
+        awaitLedgerFetches(4)
+        viewModel.clearFiltersAndSearch()
+        awaitLedgerFetches(5)
+        assertEquals(CategoryFilter.All, viewModel.uiState.value.filterCategory)
+    }
+
+    @Test
+    fun `every Ledger jump resets the type and Uncategorized`() {
+        seedEveryType()
+        seedRecurringCosts(recurringCost(1, "Rent"))
+        seedRecurringIncomes(recurringIncome(1, "Pay"))
+        createViewModel()
+        awaitLedgerFetches(1)
+        runBlocking { awaitLoaded() }
+
+        val jumps = listOf(
+            LedgerJump.Wallet(1) to "wallet_id",
+            LedgerJump.Category(1) to "category_id",
+            LedgerJump.RecurringCost(1) to "recurring_cost_id",
+            LedgerJump.RecurringIncome(1) to "recurring_income_id",
+        )
+        var fetches = 1
+        for ((jump, key) in jumps) {
+            // Income + Uncategorized contradicts none of the jumps' own
+            // filters being applied afterwards: the jump replaces them all.
+            viewModel.clearPanelFilters()
+            if (fetches > 1) awaitLedgerFetches(++fetches)
+            viewModel.onFilterTypeChange(TransactionType.INCOME)
+            awaitLedgerFetches(++fetches)
+            viewModel.onFilterUncategorized()
+            awaitLedgerFetches(++fetches)
+
+            viewModel.applyLedgerJump(jump)
+            awaitLedgerFetches(++fetches)
+
+            val state = viewModel.uiState.value
+            assertNull(state.filterType)
+            assertNotEquals(CategoryFilter.Uncategorized, state.filterCategory)
+            assertEquals(mapOf("limit" to "50", key to "1"), listCalls().last().query)
+        }
+    }
+
+    @Test
+    fun `a jump the state matches but for a set type still refetches without it`() {
+        seedEveryType()
+        createViewModel(seed = LedgerJump.Wallet(1))
+        awaitLedgerFetches(1)
+        runBlocking { awaitLoaded() }
+
+        viewModel.onFilterTypeChange(TransactionType.EXPENSE)
+        awaitLedgerFetches(2)
+
+        viewModel.applyLedgerJump(LedgerJump.Wallet(1))
+        awaitLedgerFetches(3)
+        assertNull(viewModel.uiState.value.filterType)
+        assertEquals(mapOf("limit" to "50", "wallet_id" to "1"), listCalls().last().query)
+    }
+
+    @Test
+    fun `export honours the type and Uncategorized`() = runBlocking {
+        seedEveryType()
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.onFilterTypeChange(TransactionType.INCOME)
+        viewModel.onFilterUncategorized()
+        awaitState { it.transactions.map { t -> t.id } == listOf(3) }
+
+        viewModel.export()
+        awaitState { it.exportFile != null }
+        assertEquals(mapOf("type" to "income", "uncategorized" to "true"), exportCalls().single().query)
+
+        // Opening Balances are never exported, so this type exports no
+        // rows — the request still names it, the server answers the empty
+        // workbook (accepted, web issue #136).
+        viewModel.onExportHandled()
+        viewModel.clearPanelFilters()
+        viewModel.onFilterTypeChange(TransactionType.OPENING_BALANCE)
+        awaitState { it.transactions.map { t -> t.id } == listOf(6) }
+        viewModel.export()
+        awaitState { it.exportFile != null }
+        assertEquals(mapOf("type" to "opening_balance"), exportCalls().last().query)
     }
 
     // --- Recurring definition filter (web issue #86, ticket #25) ---
@@ -1550,7 +2181,7 @@ class TransactionsViewModelTest {
 
         val before = listCalls().size
         viewModel.clearPanelFilters()
-        // The five panel filters go, the search box keeps its text: one
+        // The panel filters go, the search box keeps its text: one
         // refetch with the needle alone — the search's own match stays.
         withTimeout(5_000) {
             while (listCalls().size < before + 1) delay(10)
@@ -1571,7 +2202,7 @@ class TransactionsViewModelTest {
     }
 
     @Test
-    fun `the filtered line's Clear all removes the five filters and the search in one refetch`() = runBlocking {
+    fun `the filtered line's Clear all removes the panel filters and the search in one refetch`() = runBlocking {
         seedWallets(
             wallet(1, "Cash", WalletType.CASH, "0.00"),
             wallet(2, "Card", WalletType.CREDIT_CARD, "0.00"),

@@ -14,11 +14,14 @@ import com.budjetame.android.data.api.TransactionDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.WalletType
+import com.budjetame.android.data.api.categoryType
+import com.budjetame.android.data.api.transactionType
 import com.budjetame.android.data.category.CategoryGateway
 import com.budjetame.android.data.drafttransaction.DraftTransactionGateway
 import com.budjetame.android.data.location.DeviceLocation
 import com.budjetame.android.data.recurringcost.RecurringCostGateway
 import com.budjetame.android.data.recurringincome.RecurringIncomeGateway
+import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.LatLng
 import com.budjetame.android.data.transaction.Place
@@ -101,7 +104,8 @@ class TransactionsViewModel(
      * `onLocationPermissionResult`. */
     private val location: DeviceLocation,
     /** The pending ledger jump this ViewModel was born with (ADR-0004,
-     * extended to the Recurring cards by web ADR-0026 / ticket #46): a
+     * extended to the Recurring cards by web ADR-0026 / ticket #46 and to
+     * the dashboard pie's rows by ADR-0011 / ticket #74): a
      * Wallet, Category, or Recurring definition row asked for this ledger
      * pre-filtered to it and
      * the page had never been visited, so the ViewModel is created with the
@@ -146,7 +150,13 @@ class TransactionsViewModel(
         val filterWalletId: Int? = null,
         val filterFromDate: String? = null,
         val filterToDate: String? = null,
-        val filterCategoryId: Int? = null,
+        /** The Category select's one choice (web issue #136, CONTEXT.md):
+         * every Category, one Category, or Uncategorized — the Expenses
+         * and Incomes with no Category. */
+        val filterCategory: CategoryFilter = CategoryFilter.All,
+        /** The Transaction type filter (web issue #136): null = every
+         * type, the ledger as it always was. */
+        val filterType: TransactionType? = null,
         /** The Recurring definition filter (web issue #86, ticket #25): a
          * pick narrows the ledger to the Transactions linked to exactly
          * that Recurring Cost or Recurring Income; null = all. */
@@ -179,7 +189,39 @@ class TransactionsViewModel(
          * separate, it rides along with the bar's fields (ADR-0009). */
         val filtersActive: Boolean
             get() = filterWalletId != null || filterFromDate != null ||
-                filterToDate != null || filterCategoryId != null || filterRecurring != null
+                filterToDate != null || filterCategory != CategoryFilter.All ||
+                filterType != null || filterRecurring != null
+
+        // The Type and Category filters never contradict each other (web
+        // issue #136; CONTEXT.md, Rules). What one rules out stays listed
+        // in the other's select but disabled: the way out of a constrained
+        // choice is clearing the other filter first.
+
+        /** False while the chosen type is a Transfer or an Opening
+         * Balance: neither can carry a Category, so the Category filter
+         * has nothing to offer and stays at "All categories". */
+        val categoryFilterEnabled: Boolean
+            get() = filterType == null || filterType.categoryType != null
+
+        /** Whether the Type select offers [type]: a chosen Category leaves
+         * only its own type, Uncategorized leaves Expense and Income. A
+         * chosen Category the list does not know (still loading, or
+         * vanished) rules out every type until it is known or cleared, so
+         * no contradiction can be picked in the meantime. */
+        fun typeSelectable(type: TransactionType): Boolean = when (val choice = filterCategory) {
+            CategoryFilter.All -> true
+            CategoryFilter.Uncategorized -> type.categoryType != null
+            is CategoryFilter.One -> {
+                val chosen = categories.find { it.id == choice.categoryId }?.type
+                chosen != null && chosen == type.categoryType
+            }
+        }
+
+        /** Whether the Category select offers [category]: a chosen type
+         * leaves only the Categories of that type — none at all for a
+         * Transfer or an Opening Balance. */
+        fun categorySelectable(category: CategoryDto): Boolean =
+            filterType == null || category.type == filterType.categoryType
 
         /** The Wallet the Wallet filter selects, for the frozen banner. */
         val selectedWallet: WalletDto?
@@ -340,58 +382,69 @@ class TransactionsViewModel(
 
     /**
      * Apply a ledger jump to an already-alive ledger (ADR-0004): the jump
-     * REPLACES the whole filter state — wallet, category, from/to dates,
-     * and the recurring filter all reset — clears the search (input and
-     * debounced needle together, so no late debounce can resurrect it),
-     * closes the Filters panel, and refetches the first page once with the
-     * new state. A state that already matches the jump (a seeded first
-     * visit whose own fetch is already filtered — the screen still calls
-     * this once to consume the request) never refetches.
+     * REPLACES the whole filter state — wallet, category, type, from/to
+     * dates, and the recurring filter all reset to what the jump names —
+     * clears the search (input and debounced needle together, so no late
+     * debounce can resurrect it), closes the Filters panel, and refetches
+     * the first page once with the new state. A state that already matches
+     * the jump (a seeded first visit whose own fetch is already filtered —
+     * the screen still calls this once to consume the request) never
+     * refetches.
      */
     fun applyLedgerJump(jump: LedgerJump) {
         val current = _uiState.value
-        val walletId = (jump as? LedgerJump.Wallet)?.walletId
-        val categoryId = (jump as? LedgerJump.Category)?.categoryId
-        val recurring = recurringFilterOf(jump)
-        if (current.filterWalletId == walletId &&
-            current.filterCategoryId == categoryId &&
-            current.filterRecurring == recurring &&
-            current.filterFromDate == null &&
-            current.filterToDate == null &&
-            current.search.isEmpty() &&
-            current.searchNeedle.isEmpty() &&
-            !current.filtersOpen
-        ) {
-            return
-        }
+        if (ledgerJumpFilters(current, jump) == current) return
         searchDebounceJob?.cancel()
         _uiState.update { state -> ledgerJumpFilters(state, jump) }
         reload()
     }
 
-    /** The recurring filter a Recurring-kind jump asks for: the jump's own
-     * definition as the ledger's single recurring pick — a Recurring Cost
-     * and a Recurring Income may share an id, so the kind comes from the
-     * jump's own type. A Wallet or Category jump never sets it. */
-    private fun recurringFilterOf(jump: LedgerJump): RecurringFilter? = when (jump) {
-        is LedgerJump.RecurringCost -> RecurringFilter(RecurringFilterKind.COST, jump.recurringCostId)
-        is LedgerJump.RecurringIncome -> RecurringFilter(RecurringFilterKind.INCOME, jump.recurringIncomeId)
-        else -> null
+    /**
+     * The whole filter state a jump lands on (ADR-0004, ADR-0011): each
+     * filter is either what the jump names or empty, with no search and
+     * the panel closed. One mapping serves both places a jump is applied —
+     * the seed of a first visit and [applyLedgerJump] on an alive ledger —
+     * so the two can never disagree. Only the dashboard pie's jumps carry
+     * dates and, for its Uncategorized row, a type (web issue #137); every
+     * other jump leaves them empty, which is also what clears the dates a
+     * pie jump left behind. A Recurring Cost and a Recurring Income may
+     * share an id, so the recurring filter's kind comes from the jump's
+     * own type.
+     */
+    private fun ledgerJumpFilters(state: UiState, jump: LedgerJump): UiState {
+        val none = state.copy(
+            filterWalletId = null,
+            filterCategory = CategoryFilter.All,
+            filterType = null,
+            filterRecurring = null,
+            filterFromDate = null,
+            filterToDate = null,
+            search = "",
+            searchNeedle = "",
+            filtersOpen = false,
+        )
+        return when (jump) {
+            is LedgerJump.Wallet -> none.copy(filterWalletId = jump.walletId)
+            // The Category already implies its type: the Type stays empty.
+            is LedgerJump.Category -> none.copy(
+                filterCategory = CategoryFilter.One(jump.categoryId),
+                filterFromDate = jump.range?.from,
+                filterToDate = jump.range?.to,
+            )
+            is LedgerJump.Uncategorized -> none.copy(
+                filterCategory = CategoryFilter.Uncategorized,
+                filterType = jump.side.transactionType,
+                filterFromDate = jump.range.from,
+                filterToDate = jump.range.to,
+            )
+            is LedgerJump.RecurringCost -> none.copy(
+                filterRecurring = RecurringFilter(RecurringFilterKind.COST, jump.recurringCostId),
+            )
+            is LedgerJump.RecurringIncome -> none.copy(
+                filterRecurring = RecurringFilter(RecurringFilterKind.INCOME, jump.recurringIncomeId),
+            )
+        }
     }
-
-    /** The jump's reset of the whole filter state (ADR-0004): exactly the
-     * jump's own Wallet, Category, or Recurring-definition filter, no
-     * dates, no search, panel closed. */
-    private fun ledgerJumpFilters(state: UiState, jump: LedgerJump): UiState = state.copy(
-        filterWalletId = (jump as? LedgerJump.Wallet)?.walletId,
-        filterCategoryId = (jump as? LedgerJump.Category)?.categoryId,
-        filterRecurring = recurringFilterOf(jump),
-        filterFromDate = null,
-        filterToDate = null,
-        search = "",
-        searchNeedle = "",
-        filtersOpen = false,
-    )
 
     fun onFilterWalletChange(walletId: Int?) {
         if (_uiState.value.filterWalletId == walletId) return
@@ -408,9 +461,50 @@ class TransactionsViewModel(
         changeFilters { it.copy(filterToDate = date) }
     }
 
+    /**
+     * The Category select's pick: null = "All categories", else one
+     * Category. Either takes Uncategorized's place (web issue #136) — the
+     * select holds one choice. An unchanged selection never refetches.
+     */
     fun onFilterCategoryChange(categoryId: Int?) {
-        if (_uiState.value.filterCategoryId == categoryId) return
-        changeFilters { it.copy(filterCategoryId = categoryId) }
+        val state = _uiState.value
+        val choice = categoryId?.let(CategoryFilter::One) ?: CategoryFilter.All
+        if (state.filterCategory == choice) return
+        // A Category the chosen type rules out is disabled in the select;
+        // a pick that arrives anyway is ignored, so the two filters can
+        // never contradict each other (CONTEXT.md, Rules).
+        if (categoryId != null && state.filterType != null) {
+            val category = state.categories.find { it.id == categoryId }
+            if (category == null || !state.categorySelectable(category)) return
+        }
+        changeFilters { it.copy(filterCategory = choice) }
+    }
+
+    /**
+     * The Category select's Uncategorized entry (web issue #136): the
+     * Expenses and Incomes with no Category, in place of any picked
+     * Category. An unchanged selection never refetches, and it is ignored
+     * while the type is a Transfer or an Opening Balance — neither is ever
+     * Uncategorized.
+     */
+    fun onFilterUncategorized() {
+        val state = _uiState.value
+        if (state.filterCategory == CategoryFilter.Uncategorized || !state.categoryFilterEnabled) return
+        changeFilters { it.copy(filterCategory = CategoryFilter.Uncategorized) }
+    }
+
+    /**
+     * The Type select's pick (web issue #136): null = "All types", else one
+     * Transaction type. An unchanged selection never refetches, and a type
+     * the chosen Category (or Uncategorized) rules out is ignored — so a
+     * Transfer or an Opening Balance can only ever be chosen over "All
+     * categories", which is how they leave the Category filter empty.
+     */
+    fun onFilterTypeChange(type: TransactionType?) {
+        val state = _uiState.value
+        if (state.filterType == type) return
+        if (type != null && !state.typeSelectable(type)) return
+        changeFilters { it.copy(filterType = type) }
     }
 
     /**
@@ -439,7 +533,7 @@ class TransactionsViewModel(
     }
 
     /**
-     * Clear all filters (the panel footer, web issue #92): resets the five
+     * Clear all filters (the panel footer, web issue #92): resets the
      * panel filters only — the search box keeps its text — in a single
      * refetch. Nothing set: a no-op (the footer hides the button then).
      */
@@ -449,7 +543,7 @@ class TransactionsViewModel(
     }
 
     /**
-     * Clear all (the filtered line, web issue #92): the five panel filters
+     * Clear all (the filtered line, web issue #92): the panel filters
      * AND the search — input and debounced needle together, so no late
      * debounce can resurrect the query (the pending job is cancelled
      * first) — one tap back to a fully clean list, in a single refetch.
@@ -1357,8 +1451,9 @@ class TransactionsViewModel(
     private fun approveRuleMessage(error: ApiException): UiText =
         error.detail?.let(::serverMessage) ?: UiText.of(R.string.errors_check_fields)
 
-    /** The five panel filters reset to "all" (web issue #92's taxonomy) —
-     * wallet, category, from-date, to-date, recurring. The search is
+    /** The panel filters reset to "all" (web issue #92's taxonomy, plus
+     * the type since web issue #136) — wallet, type, category (a Category
+     * or Uncategorized), from-date, to-date, recurring. The search is
      * separate and untouched here: the panel footer's Clear all filters
      * clears exactly these, and the filtered line's Clear all clears the
      * search on top. */
@@ -1366,7 +1461,8 @@ class TransactionsViewModel(
         filterWalletId = null,
         filterFromDate = null,
         filterToDate = null,
-        filterCategoryId = null,
+        filterCategory = CategoryFilter.All,
+        filterType = null,
         filterRecurring = null,
     )
 
@@ -1406,7 +1502,8 @@ class TransactionsViewModel(
         val recurring = state.filterRecurring
         return TransactionFilters(
             walletId = state.filterWalletId,
-            categoryId = state.filterCategoryId,
+            category = state.filterCategory,
+            type = state.filterType,
             fromDate = state.filterFromDate,
             toDate = state.filterToDate,
             // The single pick travels under its kind's own key — a cost and

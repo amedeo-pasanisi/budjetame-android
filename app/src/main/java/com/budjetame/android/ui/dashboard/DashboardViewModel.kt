@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.budjetame.android.R
 import com.budjetame.android.data.api.BudgetDto
+import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.CategorySliceDto
 import com.budjetame.android.data.api.DashboardSummaryDto
 import com.budjetame.android.data.api.DataVersion
@@ -24,8 +25,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 
-/** The pie card's two sides, selected with the Expenses/Incomes toggle. */
-enum class PieSide { EXPENSE, INCOME }
+/** The pie card's two sides, selected with the Expenses/Incomes toggle —
+ * each the Category type whose slices it shows. */
+enum class PieSide(val categoryType: CategoryType) {
+    EXPENSE(CategoryType.EXPENSE),
+    INCOME(CategoryType.INCOME),
+}
 
 /**
  * The Dashboard's state machine (tickets #17, #18), ported from the web

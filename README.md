@@ -29,7 +29,7 @@ The directories above are conventions — new files added under `docs/adr/` or
 
 - **Client of the shared backend** (ADR-0001): online-only, no local cache —
   all domain logic lives server-side. Debug builds talk to
-  `https://stage.budjetame.de/api/`, release builds to
+  `https://dev.budjetame.de/api/`, release builds to
   `https://budjetame.de/api/` (via `BuildConfig`).
 - **Screens keep loaded data and revalidate in the background after writes**
   (ADR-0002): a global data version bumped by the transport after every
@@ -65,14 +65,14 @@ The directories above are conventions — new files added under `docs/adr/` or
 #   sdk.dir=/path/to/android-sdk
 
 ./gradlew test                  # unit tests (JVM, MockWebServer seam)
-./gradlew assembleDebug         # debug APK (→ stage.budjetame.de)
+./gradlew assembleDebug         # debug APK (→ dev.budjetame.de)
 ./gradlew installDebug          # install on a connected device/emulator
 ./gradlew bundleRelease         # signed release AAB (→ budjetame.de, Play upload)
 ./gradlew assembleRelease       # signed release APK (→ budjetame.de, sideload)
 ```
 
 Release builds talk to the production backend (`budjetame.de`); debug
-builds to stage. Release signing uses the Play upload key, kept outside the
+builds to dev. Release signing uses the Play upload key, kept outside the
 repo — set these Gradle properties in `~/.gradle/gradle.properties` (never
 commit a key or password):
 
