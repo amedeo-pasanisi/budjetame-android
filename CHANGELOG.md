@@ -11,6 +11,8 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+## [v1.14.0] — 2026-12-03
+
 ### Added
 
 - **Transactions** — the Filters panel has a Type filter and an Uncategorized entry, as on the web app. Type is All types / Expense / Income / Transfer / Opening Balance; the Category filter is now All categories / Uncategorized ("Senza categoria") / each Category, where Uncategorized shows the Expenses and Incomes that have no Category — never a Transfer or an Opening Balance. Each shows its own chip on the filtered line, with an ✕, and both "Clear all filters" and "Clear all" clear them. The two never contradict each other: a chosen Type greys out the Categories of the other type, Transfer and Opening Balance disable the Category filter, a chosen Category greys out every Type but its own, and Uncategorized leaves Expense and Income; to get out of a constrained choice, clear the other filter first. Export to Excel honours both (Opening Balances are never exported, so that Type exports no rows), and a jump from a Wallet, Category or Recurring row resets the Type along with the other filters (#73, web #136).
@@ -375,3 +377,4 @@ build. Release builds talk to the production backend at budjetame.de.
 [v1.0.1]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.0.0
 [v1.13.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.13.0
+[v1.14.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.14.0
