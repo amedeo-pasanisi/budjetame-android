@@ -26,11 +26,18 @@ import retrofit2.HttpException
  * Recurring Income. At most one of the two is ever set — the filter bar's
  * Recurring select is a single pick, and a Transaction is one type — but
  * each is its own key so a cost and an income that share an id can never
- * be confused.
+ * be confused. Web issue #136 adds the Transaction type and Uncategorized.
  */
 data class TransactionFilters(
     val walletId: Int? = null,
     val categoryId: Int? = null,
+    /** The Transaction type the list narrows to (web issue #136): null =
+     * every type. */
+    val type: TransactionType? = null,
+    /** Uncategorized (web issue #136, CONTEXT.md): the Expenses and
+     * Incomes with no Category. The Filters panel offers it inside the
+     * Category select, so it is never set together with `categoryId`. */
+    val uncategorized: Boolean = false,
     val fromDate: String? = null,
     val toDate: String? = null,
     /** The Recurring Cost definition the list narrows to (web issue #86). */
@@ -44,8 +51,24 @@ data class TransactionFilters(
     /** True when any Filters-bar field is set — the search needle is not a
      * filter-bar field, it rides along with them (ADR-0009). */
     val active: Boolean
-        get() = walletId != null || categoryId != null || fromDate != null || toDate != null ||
+        get() = walletId != null || categoryId != null || type != null || uncategorized ||
+            fromDate != null || toDate != null ||
             recurringCostId != null || recurringIncomeId != null
+
+    /** The `type` query value: the backend's own word for the type. */
+    internal val typeParam: String?
+        get() = when (type) {
+            null -> null
+            TransactionType.EXPENSE -> "expense"
+            TransactionType.INCOME -> "income"
+            TransactionType.TRANSFER -> "transfer"
+            TransactionType.OPENING_BALANCE -> "opening_balance"
+        }
+
+    /** The `uncategorized` query value: `true` when set, else omitted —
+     * never an explicit `false`. */
+    internal val uncategorizedParam: Boolean?
+        get() = if (uncategorized) true else null
 }
 
 /** The transaction operations screens call (UI-independent). */
@@ -141,6 +164,8 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
         api.list(
             walletId = filters.walletId,
             categoryId = filters.categoryId,
+            type = filters.typeParam,
+            uncategorized = filters.uncategorizedParam,
             fromDate = filters.fromDate,
             toDate = filters.toDate,
             recurringCostId = filters.recurringCostId,
@@ -287,6 +312,8 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
         val response = api.export(
             walletId = filters.walletId,
             categoryId = filters.categoryId,
+            type = filters.typeParam,
+            uncategorized = filters.uncategorizedParam,
             fromDate = filters.fromDate,
             toDate = filters.toDate,
             recurringCostId = filters.recurringCostId,

@@ -90,6 +90,7 @@ import com.budjetame.android.data.transaction.TransactionGateway
 import com.budjetame.android.data.wallet.WalletGateway
 import com.budjetame.android.ui.categories.CategoryModal
 import com.budjetame.android.ui.common.AccountLocaleResources
+import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.ui.common.LedgerJump
 import com.budjetame.android.ui.common.LoadErrorBody
 import com.budjetame.android.ui.common.LocalDisplayLocale
@@ -744,6 +745,7 @@ private fun EdgeFade(
 private fun removeFilterChip(viewModel: TransactionsViewModel, key: FilterChipKey) {
     when (key) {
         FilterChipKey.WALLET -> viewModel.onFilterWalletChange(null)
+        FilterChipKey.TYPE -> viewModel.onFilterTypeChange(null)
         FilterChipKey.CATEGORY -> viewModel.onFilterCategoryChange(null)
         FilterChipKey.DATES -> viewModel.clearFilterDates()
         FilterChipKey.RECURRING -> viewModel.onFilterRecurringChange(null)
@@ -789,7 +791,7 @@ private fun FilterChip(label: String, onRemove: () -> Unit) {
 }
 
 /** The collapsible filter bar (closed by default): wallet, date range,
- * recurring definition, category — every change refetches the first page
+ * recurring definition, type, category — every change refetches the first page
  * with it applied. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -838,15 +840,23 @@ private fun FilterBar(
                 incomes = state.recurringIncomes,
                 onSelect = viewModel::onFilterRecurringChange,
             )
+            // Type (web issue #136, #73): all four Transaction types;
+            // nothing chosen is every type. Type and Category never
+            // contradict each other (CONTEXT.md, Rules): what one rules
+            // out stays listed in the other's menu, greyed.
+            TypeFilterField(
+                state = state,
+                onSelect = viewModel::onFilterTypeChange,
+            )
             CategoryFilterField(
-                selected = state.categories.find { it.id == state.filterCategoryId },
-                categories = state.categories,
-                onSelect = viewModel::onFilterCategoryChange,
+                state = state,
+                onSelectCategory = viewModel::onFilterCategoryChange,
+                onSelectUncategorized = viewModel::onFilterUncategorized,
             )
 
             // Panel footer (web issue #92, ticket #35; web ADR-0025,
             // ticket #45): Clear all filters —
-            // visible only while at least one of the five panel filters is
+            // visible only while at least one panel filter is
             // set, and it clears exactly those, the search untouched — with
             // Export to Excel always present while the panel is open
             // (nothing set: the full-ledger export path). The footer is
@@ -1009,29 +1019,36 @@ private fun FilterKindCaption(text: String) {
     )
 }
 
+/**
+ * The Type filter (web issue #136, #73): "All types" plus the four
+ * Transaction types. A type the chosen Category — or Uncategorized —
+ * rules out stays listed but disabled; clearing the Category filter
+ * brings it back.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CategoryFilterField(
-    selected: CategoryDto?,
-    categories: List<CategoryDto>,
-    onSelect: (Int?) -> Unit,
+private fun TypeFilterField(
+    state: TransactionsViewModel.UiState,
+    onSelect: (TransactionType?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     // The menu is its own window (ADR-0010): its labels resolve here.
-    val allCategories = stringResource(R.string.transactions_filter_all_categories)
+    val allTypes = stringResource(R.string.transactions_filter_all_types)
+    val typeLabels = LEDGER_FILTER_TYPES.map { ledgerTypeFilterLabel(it).resolve() }
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },
     ) {
         OutlinedTextField(
-            value = selected?.let { categoryFilterLabel(it.name, it.icon) } ?: allCategories,
+            value = state.filterType?.let { ledgerTypeFilterLabel(it).resolve() } ?: allTypes,
             onValueChange = {},
             readOnly = true,
             singleLine = true,
-            label = { Text(stringResource(R.string.transactions_filter_category)) },
+            label = { Text(stringResource(R.string.transactions_filter_type)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag("tx-filter-type")
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(
@@ -1039,17 +1056,87 @@ private fun CategoryFilterField(
             onDismissRequest = { expanded = false },
         ) {
             DropdownMenuItem(
-                text = { Text(allCategories) },
+                text = { Text(allTypes) },
                 onClick = {
                     onSelect(null)
                     expanded = false
                 },
             )
-            categories.forEach { category ->
+            LEDGER_FILTER_TYPES.zip(typeLabels).forEach { (type, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    enabled = state.typeSelectable(type),
+                    onClick = {
+                        onSelect(type)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The Category filter: "All categories", Uncategorized (web issue #136,
+ * #73 — in the same select, so "one Category" and "no Category" can never
+ * both be chosen), then each Category. A Category of another type than
+ * the chosen one stays listed but disabled, and with a Transfer or an
+ * Opening Balance chosen the whole field is disabled — neither can carry
+ * a Category.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoryFilterField(
+    state: TransactionsViewModel.UiState,
+    onSelectCategory: (Int?) -> Unit,
+    onSelectUncategorized: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val enabled = state.categoryFilterEnabled
+    // The menu is its own window (ADR-0010): its labels resolve here.
+    val allCategories = stringResource(R.string.transactions_filter_all_categories)
+    val uncategorized = stringResource(R.string.transactions_filter_uncategorized)
+    ExposedDropdownMenuBox(
+        expanded = expanded && enabled,
+        onExpandedChange = { expanded = it && enabled },
+    ) {
+        OutlinedTextField(
+            value = categoryFilterFieldLabel(state).resolve(),
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            label = { Text(stringResource(R.string.transactions_filter_category)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tx-filter-category")
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded && enabled,
+            onDismissRequest = { expanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(allCategories) },
+                onClick = {
+                    onSelectCategory(null)
+                    expanded = false
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(uncategorized) },
+                onClick = {
+                    onSelectUncategorized()
+                    expanded = false
+                },
+            )
+            state.categories.forEach { category ->
                 DropdownMenuItem(
                     text = { Text(categoryFilterLabel(category.name, category.icon)) },
+                    enabled = state.categorySelectable(category),
                     onClick = {
-                        onSelect(category.id)
+                        onSelectCategory(category.id)
                         expanded = false
                     },
                 )

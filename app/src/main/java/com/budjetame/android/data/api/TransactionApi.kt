@@ -303,8 +303,11 @@ data class TransactionDeleteResultDto(
  * Recurring Income. At most one of the two recurring keys is ever sent —
  * the filter bar's Recurring select is a single pick, and a Transaction is
  * one type, so the two can never both apply; a missing or foreign
- * definition id answers 403 like the other filters. Absent query params
- * are omitted by Retrofit.
+ * definition id answers 403 like the other filters. Web issue #136 adds
+ * the Transaction type (`type`, the backend's enum word; absent = every
+ * type) and Uncategorized (`uncategorized=true`: the Expenses and Incomes
+ * with no Category, never a Transfer or an Opening Balance). Absent query
+ * params are omitted by Retrofit.
  */
 interface TransactionApi {
 
@@ -320,6 +323,8 @@ interface TransactionApi {
     suspend fun export(
         @Query("wallet_id") walletId: Int? = null,
         @Query("category_id") categoryId: Int? = null,
+        @Query("type") type: String? = null,
+        @Query("uncategorized") uncategorized: Boolean? = null,
         @Query("from_date") fromDate: String? = null,
         @Query("to_date") toDate: String? = null,
         @Query("recurring_cost_id") recurringCostId: Int? = null,
@@ -331,6 +336,8 @@ interface TransactionApi {
     suspend fun list(
         @Query("wallet_id") walletId: Int? = null,
         @Query("category_id") categoryId: Int? = null,
+        @Query("type") type: String? = null,
+        @Query("uncategorized") uncategorized: Boolean? = null,
         @Query("from_date") fromDate: String? = null,
         @Query("to_date") toDate: String? = null,
         @Query("recurring_cost_id") recurringCostId: Int? = null,
