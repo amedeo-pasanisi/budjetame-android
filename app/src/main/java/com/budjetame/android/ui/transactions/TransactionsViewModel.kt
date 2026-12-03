@@ -114,7 +114,8 @@ class TransactionsViewModel(
      * `onLocationPermissionResult`. */
     private val location: DeviceLocation,
     /** The pending ledger jump this ViewModel was born with (ADR-0004,
-     * extended to the Recurring cards by web ADR-0026 / ticket #46): a
+     * extended to the Recurring cards by web ADR-0026 / ticket #46 and to
+     * the dashboard pie's rows by ADR-0011 / ticket #74): a
      * Wallet, Category, or Recurring definition row asked for this ledger
      * pre-filtered to it and
      * the page had never been visited, so the ViewModel is created with the
@@ -394,64 +395,73 @@ class TransactionsViewModel(
 
     /**
      * Apply a ledger jump to an already-alive ledger (ADR-0004): the jump
-     * REPLACES the whole filter state — wallet, category, from/to dates,
-     * and the recurring filter all reset — clears the search (input and
-     * debounced needle together, so no late debounce can resurrect it),
-     * closes the Filters panel, and refetches the first page once with the
-     * new state. A state that already matches the jump (a seeded first
-     * visit whose own fetch is already filtered — the screen still calls
-     * this once to consume the request) never refetches.
+     * REPLACES the whole filter state — wallet, category, type, from/to
+     * dates, and the recurring filter all reset to what the jump names —
+     * clears the search (input and debounced needle together, so no late
+     * debounce can resurrect it), closes the Filters panel, and refetches
+     * the first page once with the new state. A state that already matches
+     * the jump (a seeded first visit whose own fetch is already filtered —
+     * the screen still calls this once to consume the request) never
+     * refetches.
      */
     fun applyLedgerJump(jump: LedgerJump) {
         val current = _uiState.value
-        val walletId = (jump as? LedgerJump.Wallet)?.walletId
-        val categoryId = (jump as? LedgerJump.Category)?.categoryId
-        val recurring = recurringFilterOf(jump)
-        if (current.filterWalletId == walletId &&
-            current.filterCategoryId == categoryId &&
-            !current.filterUncategorized &&
-            current.filterType == null &&
-            current.filterRecurring == recurring &&
-            current.filterFromDate == null &&
-            current.filterToDate == null &&
-            current.search.isEmpty() &&
-            current.searchNeedle.isEmpty() &&
-            !current.filtersOpen
-        ) {
-            return
-        }
+        if (ledgerJumpFilters(current, jump) == current) return
         searchDebounceJob?.cancel()
         _uiState.update { state -> ledgerJumpFilters(state, jump) }
         reload()
     }
 
-    /** The recurring filter a Recurring-kind jump asks for: the jump's own
-     * definition as the ledger's single recurring pick — a Recurring Cost
-     * and a Recurring Income may share an id, so the kind comes from the
-     * jump's own type. A Wallet or Category jump never sets it. */
-    private fun recurringFilterOf(jump: LedgerJump): RecurringFilter? = when (jump) {
-        is LedgerJump.RecurringCost -> RecurringFilter(RecurringFilterKind.COST, jump.recurringCostId)
-        is LedgerJump.RecurringIncome -> RecurringFilter(RecurringFilterKind.INCOME, jump.recurringIncomeId)
-        else -> null
+    /**
+     * The whole filter state a jump lands on (ADR-0004, ADR-0011): each
+     * filter is either what the jump names or empty, with no search and
+     * the panel closed. One mapping serves both places a jump is applied —
+     * the seed of a first visit and [applyLedgerJump] on an alive ledger —
+     * so the two can never disagree. Only the dashboard pie's jumps carry
+     * dates and, for its Uncategorized row, a type (web issue #137); every
+     * other jump leaves them empty, which is also what clears the dates a
+     * pie jump left behind. A Recurring Cost and a Recurring Income may
+     * share an id, so the recurring filter's kind comes from the jump's
+     * own type.
+     */
+    private fun ledgerJumpFilters(state: UiState, jump: LedgerJump): UiState {
+        val none = state.copy(
+            filterWalletId = null,
+            filterCategoryId = null,
+            filterUncategorized = false,
+            filterType = null,
+            filterRecurring = null,
+            filterFromDate = null,
+            filterToDate = null,
+            search = "",
+            searchNeedle = "",
+            filtersOpen = false,
+        )
+        return when (jump) {
+            is LedgerJump.Wallet -> none.copy(filterWalletId = jump.walletId)
+            // The Category already implies its type: the Type stays empty.
+            is LedgerJump.Category -> none.copy(
+                filterCategoryId = jump.categoryId,
+                filterFromDate = jump.range?.from,
+                filterToDate = jump.range?.to,
+            )
+            is LedgerJump.Uncategorized -> none.copy(
+                filterUncategorized = true,
+                filterType = when (jump.side) {
+                    CategoryType.EXPENSE -> TransactionType.EXPENSE
+                    CategoryType.INCOME -> TransactionType.INCOME
+                },
+                filterFromDate = jump.range.from,
+                filterToDate = jump.range.to,
+            )
+            is LedgerJump.RecurringCost -> none.copy(
+                filterRecurring = RecurringFilter(RecurringFilterKind.COST, jump.recurringCostId),
+            )
+            is LedgerJump.RecurringIncome -> none.copy(
+                filterRecurring = RecurringFilter(RecurringFilterKind.INCOME, jump.recurringIncomeId),
+            )
+        }
     }
-
-    /** The jump's reset of the whole filter state (ADR-0004): exactly the
-     * jump's own Wallet, Category, or Recurring-definition filter, no
-     * type and no Uncategorized (web issue #136 — a Category jump's
-     * Category already implies its type), no dates, no search, panel
-     * closed. */
-    private fun ledgerJumpFilters(state: UiState, jump: LedgerJump): UiState = state.copy(
-        filterWalletId = (jump as? LedgerJump.Wallet)?.walletId,
-        filterCategoryId = (jump as? LedgerJump.Category)?.categoryId,
-        filterUncategorized = false,
-        filterType = null,
-        filterRecurring = recurringFilterOf(jump),
-        filterFromDate = null,
-        filterToDate = null,
-        search = "",
-        searchNeedle = "",
-        filtersOpen = false,
-    )
 
     fun onFilterWalletChange(walletId: Int?) {
         if (_uiState.value.filterWalletId == walletId) return

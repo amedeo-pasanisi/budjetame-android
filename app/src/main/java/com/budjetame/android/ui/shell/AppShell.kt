@@ -160,8 +160,9 @@ fun AppShell(
     val assistantState by assistant.uiState.collectAsStateWithLifecycle()
 
     // The pending ledger jump (ADR-0004, ticket #44, extended to the
-    // Recurring cards by web ADR-0026 / ticket #46): a Wallet, Category,
-    // or Recurring definition
+    // Recurring cards by web ADR-0026 / ticket #46, and to the dashboard
+    // pie's rows — which also carry the pie's month — by ADR-0011 / ticket
+    // #74): a Wallet, Category, or Recurring definition
     // row asked for the Transactions ledger pre-filtered to it, and the
     // request waits here until the Transactions screen applies it and calls
     // back. Shell state, not screen state: the request can arrive while the
@@ -255,6 +256,7 @@ fun AppShell(
                             dashboardRepository,
                             recurringCostRepository,
                             recurringIncomeRepository,
+                            onLedgerJump = requestLedgerJump,
                         )
                         Tab.Wallets -> WalletsScreen(
                             walletRepository,

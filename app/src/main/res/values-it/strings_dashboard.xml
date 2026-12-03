@@ -17,6 +17,7 @@
     <string name="dashboard_pie_title_incomes">%1$s · Entrate per Categoria</string>
     <string name="dashboard_pie_no_expenses">Nessuna spesa registrata a %1$s.</string>
     <string name="dashboard_pie_no_incomes">Nessuna entrata registrata a %1$s.</string>
+    <string name="dashboard_pie_row_label">%1$s, %2$s: mostra le transazioni di %3$s</string>
     <string name="dashboard_trend_title_expenses">Spese · %1$s – %2$s</string>
     <string name="dashboard_trend_title_incomes">Entrate · %1$s – %2$s</string>
     <string name="dashboard_trend_title_savings">Risparmi · %1$s – %2$s</string>

@@ -3,6 +3,7 @@ package com.budjetame.android.ui.dashboard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,6 +64,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextPainter
@@ -79,6 +85,7 @@ import com.budjetame.android.data.api.TrendKind
 import com.budjetame.android.data.dashboard.DashboardGateway
 import com.budjetame.android.data.recurringcost.RecurringCostGateway
 import com.budjetame.android.data.recurringincome.RecurringIncomeGateway
+import com.budjetame.android.ui.common.LedgerJump
 import com.budjetame.android.ui.common.LoadErrorBody
 import com.budjetame.android.ui.common.LocalDisplayLocale
 import com.budjetame.android.ui.common.MessageBody
@@ -160,12 +167,17 @@ private fun tickLabel(value: Float): String = when {
  * /dashboard/savings-trend). Every number
  * comes from the API — the client only renders; the charts' geometry and
  * the month labels are the frontend's job (spec decision #14).
+ *
+ * The rows under the pie are a Ledger jump (ADR-0011, ticket #74): tapping
+ * one asks the shell ([onLedgerJump]) for the Transactions tab filtered to
+ * that row's Category and the month the pie is showing.
  */
 @Composable
 fun DashboardScreen(
     dashboard: DashboardGateway,
     recurringCosts: RecurringCostGateway,
     recurringIncomes: RecurringIncomeGateway,
+    onLedgerJump: (LedgerJump) -> Unit = {},
 ) {
     val viewModel: DashboardViewModel = viewModel {
         DashboardViewModel(dashboard, recurringCosts, recurringIncomes)
@@ -189,6 +201,7 @@ fun DashboardScreen(
             else -> DashboardContent(
                 state = state,
                 viewModel = viewModel,
+                onLedgerJump = onLedgerJump,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -210,6 +223,7 @@ private fun DashboardHeader() {
 private fun DashboardContent(
     state: DashboardViewModel.UiState,
     viewModel: DashboardViewModel,
+    onLedgerJump: (LedgerJump) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val summary = state.summary ?: return
@@ -230,7 +244,9 @@ private fun DashboardContent(
         if (state.hasDefinitions != false) {
             item(key = "budget") { BudgetCard(state = state, viewModel = viewModel) }
         }
-        item(key = "pie") { PieCard(state = state, viewModel = viewModel) }
+        item(key = "pie") {
+            PieCard(state = state, viewModel = viewModel, onLedgerJump = onLedgerJump)
+        }
         item(key = "trend") { TrendCard(state = state, viewModel = viewModel) }
     }
 }
@@ -443,11 +459,17 @@ private fun <K> KindToggle(
  * data area shows "Loading…" — and the card never titles itself with a
  * month whose data has not arrived: title, donut, and legend render only
  * once the held summary is the requested month's (US27, as before).
+ *
+ * The legend's rows are a Ledger jump (ADR-0011, ticket #74): the card
+ * builds the request from the row, the side showing and the month — the
+ * legend only renders once the held summary is that month's, so the month
+ * the jump carries is always the one the figures belong to.
  */
 @Composable
 private fun PieCard(
     state: DashboardViewModel.UiState,
     viewModel: DashboardViewModel,
+    onLedgerJump: (LedgerJump) -> Unit,
 ) {
     val locale = LocalDisplayLocale.current
     DashboardCard {
@@ -519,7 +541,11 @@ private fun PieCard(
                 )
                 PieLegend(
                     slices = state.pieSlices,
-                    modifier = Modifier.padding(top = 16.dp),
+                    month = state.requestedMonth,
+                    onRowJump = { slice ->
+                        onLedgerJump(pieRowLedgerJump(slice, state.pieSide, state.requestedMonth))
+                    },
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
         }
@@ -586,17 +612,52 @@ private fun DonutChart(
     }
 }
 
-/** The legend: color dot, icon + name, and "€amount · share%" — the share is
- * the slice's part of the slices' own sum, exactly like the web app. */
+/**
+ * The legend: color dot, icon + name, and "€amount · share%" — the share is
+ * the slice's part of the slices' own sum, exactly like the web app.
+ *
+ * Each row is a Ledger jump (ADR-0011, ticket #74): the whole row is the
+ * tap target — the slices above are not tappable — and hands its slice to
+ * [onRowJump]; what the jump asks of the ledger is the card's business.
+ * To TalkBack a row is one button named "Food, €420.00 · 35%: show the
+ * transactions of December 2026"; the [month] is here only for that name.
+ */
 @Composable
-private fun PieLegend(slices: List<CategorySliceDto>, modifier: Modifier = Modifier) {
+private fun PieLegend(
+    slices: List<CategorySliceDto>,
+    month: YearMonth,
+    onRowJump: (CategorySliceDto) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val locale = LocalDisplayLocale.current
     val total = slices.sumOf { BigDecimal(it.amount) }.toDouble()
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val monthName = Dates.monthLabel(month.toString(), locale)
+    Column(modifier = modifier) {
         slices.forEach { slice ->
             val share =
                 if (total > 0) round(BigDecimal(slice.amount).toDouble() / total * 100).toInt() else 0
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // The backend names the Uncategorized slice in English in
+            // every locale; the row takes the word from the resources
+            // instead — the ledger filter's own (web issue #136), so the
+            // row and the chip it jumps to read alike.
+            val name = if (slice.category_id == null) {
+                stringResource(R.string.transactions_filter_uncategorized)
+            } else {
+                slice.name
+            }
+            val figure = "${Money.formatEuros(slice.amount, locale)} · $share%"
+            val rowLabel = stringResource(R.string.dashboard_pie_row_label, name, figure, monthName)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                // The row is the button: its texts are folded into the one
+                // name, so TalkBack reads it once and offers the click.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = { onRowJump(slice) })
+                    .clearAndSetSemantics { contentDescription = rowLabel }
+                    .heightIn(min = 40.dp),
+            ) {
                 Box(
                     modifier = Modifier
                         .size(12.dp)
@@ -604,7 +665,7 @@ private fun PieLegend(slices: List<CategorySliceDto>, modifier: Modifier = Modif
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = listOfNotNull(slice.icon, slice.name).joinToString(" "),
+                    text = listOfNotNull(slice.icon, name).joinToString(" "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -612,7 +673,7 @@ private fun PieLegend(slices: List<CategorySliceDto>, modifier: Modifier = Modif
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${Money.formatEuros(slice.amount, locale)} · $share%",
+                    text = figure,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
