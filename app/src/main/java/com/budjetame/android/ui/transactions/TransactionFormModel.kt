@@ -164,6 +164,8 @@ object TransactionFields {
     const val WALLET = "wallet"
     const val SOURCE = "source"
     const val DESTINATION = "destination"
+    /** The people a Shared Expense is for (issue #90). */
+    const val PEOPLE = "people"
 }
 
 /**

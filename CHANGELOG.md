@@ -11,6 +11,10 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **Transactions** — a new Expense has a "Split with others" switch ("Dividi con altri"), as on the web app, for something paid for several people. Tapping the row turns it on; the form then asks for the date, the amount, the Description, the Wallet you paid with (frozen and Contact Wallets are not offered), the Category of your share, and who it was for: a "Me" box, ticked by default, and the Contact Wallets you add one by one — from up to five one-tap suggestions, the people you shared with lately first, or a search by name. Each person shows as a chip with their Share and a ✕; the equal split is shown before Save, floored to the cent with the leftover cents one each, you first. Save writes ordinary Transactions — an Expense for your Share (none when you are not included) and a Transfer to each Contact Wallet for theirs — which are edited, deleted and undone like any others, and Balances follow at once. No one added, an amount too small to give everyone a cent or no paying Wallet are shown under their fields; the Cash-negative preview and banner are the Transaction form's. The switch never shows while editing a Transaction or completing a Draft (#90, web #153).
+
 ### Fixed
 
 - **Transactions and Drafts** — every ledger rule the server refuses is now said in words, in English and Italian, with the web app's wording, instead of a generic "Check the fields and try again.". The server names each refused rule by a code (a Category of the wrong type, a frozen Wallet, a draft that came from another person and cannot be discarded, a draft that is part of a shared expense, shares that do not add up to the amount, an invitation or a Contact link that cannot be made, …), and the form banner, the Drafts message and the Undo snackbar say that rule, with its amounts filled in. A rule this version of the app does not know yet shows the server's own message. Refusing to discard a draft now says why instead of "Could not discard the draft." (#89, web #152).

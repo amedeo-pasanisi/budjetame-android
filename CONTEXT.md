@@ -48,6 +48,14 @@ _Avoid_: earning, incoming, deposit
 A Transaction that moves money from a Source Wallet to a Destination Wallet. Net Worth never changes, it never carries a Category, and the source and destination must be different Wallets — when the pair is exactly one own (non-Contact) Wallet and one Contact Wallet, it may also carry the matching-direction recurring link: from a Contact Wallet one links a Recurring Income, to a Contact Wallet one links a Recurring Cost (ADR-0027).
 _Avoid_: internal transfer, move
 
+**Shared Expense**:
+An Expense entered with "Split with others" on, for something paid for several people: a date, an amount, a Description, who paid, and — when the user paid — the Contact Wallets it was also for, each with a Share. It is a way of entering, not a thing that is stored: Save writes ordinary Transactions — the user's own Share as an Expense plus one Transfer to each Contact Wallet it was for, for theirs, or, when a Contact Wallet paid, one Expense on that Contact Wallet for the user's Share — and afterwards nothing ties them together; each is corrected or deleted like any other Transaction. The switch is offered only on a new Expense, never while editing a Transaction or completing a Draft Transaction. In Italian the term is "Spesa condivisa".
+_Avoid_: expense (alone), group expense, split, bill, shared transaction
+
+**Share**:
+The euro amount of a Shared Expense that one person consumed. The Shares of a Shared Expense always sum exactly to its amount; they are either equal — floored to the cent, the leftover cents one each in the order the form lists the people, the user first — or typed one by one. What someone owes for a Share, they owe to whoever paid. In Italian the term is "Quota".
+_Avoid_: quota (in English), portion, split, part
+
 **Recurring Cost**:
 A definition of a cost expected to repeat at a fixed interval (every N days, weeks, months, or years), with a name and a fixed amount. It produces derived Occurrences; each payment is still recorded by hand as a linked Expense — or, when the payee is tracked as a Contact Wallet, as a linked Transfer to that Wallet (ADR-0027) — whose Wallet and Category are chosen at Transaction creation time; the definition itself never carries them. The app never creates Transactions on its own.
 _Avoid_: monthly cost, fixed cost, subscription, recurring transaction
