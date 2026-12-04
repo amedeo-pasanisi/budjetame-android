@@ -11,6 +11,10 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **Wallets** — Contact links, as on the web app. A Contact Wallet's modal has a Contact link section: "Create invitation link" asks for the name you go by (they see this name, never your email) and shows the link, to copy or hand to the Android share sheet; a pending invitation can be revoked with a second tap, and creating another replaces it. The link opens in the browser, where the other person accepts it on the web app. A linked Contact Wallet reads "Linked with …" on the Wallets tab and in its modal, and either side can cut the link with a second tap — both keep their Wallets and Transactions. A frozen Contact Wallet offers no invitation, only cutting a link it still carries. A refused invitation or cut says the server's rule (#92, web #155).
+
 ### Fixed
 
 - **Transactions and Drafts** — every ledger rule the server refuses is now said in words, in English and Italian, with the web app's wording, instead of a generic "Check the fields and try again.". The server names each refused rule by a code (a Category of the wrong type, a frozen Wallet, a draft that came from another person and cannot be discarded, a draft that is part of a shared expense, shares that do not add up to the amount, an invitation or a Contact link that cannot be made, …), and the form banner, the Drafts message and the Undo snackbar say that rule, with its amounts filled in. A rule this version of the app does not know yet shows the server's own message. Refusing to discard a draft now says why instead of "Could not discard the draft." (#89, web #152).
