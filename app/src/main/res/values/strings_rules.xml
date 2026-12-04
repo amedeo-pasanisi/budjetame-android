@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rule messages (issue #89, web #152): a refused ledger rule answers its
+     stable `code`, said here as rule_<code with dots as underscores>, in the
+     web catalog's wording (frontend/src/i18n/catalogs.ts, `rule.<code>`).
+     A `{name}` param of the web string is a positional %N$s here, in the
+     order RuleMessages.kt lists the param names. Register each new code in
+     RuleMessages.kt and add its Italian in values-it/strings_rules.xml. -->
+<resources>
+    <string name="rule_draft_no_discard">A draft that came from another person cannot be discarded: ask them to correct or delete what they entered.</string>
+    <string name="rule_draft_fixed_by_mirror">This draft keeps its amount, date and Contact wallet: only your own wallet can be chosen.</string>
+    <string name="rule_draft_is_change">This is a correction or a removal: approve it as it stands from its card.</string>
+    <string name="rule_draft_not_a_change">Only a correction or a removal from another person is approved as a change.</string>
+    <string name="rule_draft_bundle_incomplete">This shared expense is missing an amount, a date or a person: complete it in the form.</string>
+    <string name="rule_draft_in_bundle">This draft is part of a shared expense: approve or discard it whole.</string>
+    <string name="rule_paying_wallet_missing">Choose the wallet you paid with.</string>
+    <string name="rule_paying_wallet_contact">The wallet you paid with must be one of your own, not a Contact wallet.</string>
+    <string name="rule_shared_expense_no_contacts">Choose at least one Contact wallet it was also for.</string>
+    <string name="rule_shared_expense_not_a_contact">A shared expense is split with Contact wallets only.</string>
+    <string name="rule_shared_expense_amount_too_small">The amount is too small to give everyone a cent.</string>
+    <string name="rule_shared_expense_shares_sum">The shares add up to €%1$s, not €%2$s.</string>
+    <string name="rule_shared_expense_payer_not_contact">Someone else who paid must be one of your Contact wallets.</string>
+    <string name="rule_wallet_frozen">One of the wallets involved is frozen: frozen wallets are read-only.</string>
+    <string name="rule_transaction_category_type">The category is not of this kind of transaction.</string>
+    <string name="rule_transaction_type">A transaction is an expense, an income or a transfer.</string>
+    <string name="rule_transaction_transfer_wallets">A transfer needs a wallet it leaves and a wallet it reaches.</string>
+    <string name="rule_transaction_same_wallets">A transfer leaves one wallet and reaches a different one.</string>
+    <string name="rule_transaction_transfer_fields">A transfer has a wallet it leaves and one it reaches, and no category.</string>
+    <string name="rule_transaction_transfer_category">A transfer never has a category.</string>
+    <string name="rule_transaction_wallet_required">Choose the wallet of the expense or income.</string>
+    <string name="rule_transaction_wallets_transfer_only">Only a transfer leaves one wallet for another.</string>
+    <string name="rule_transaction_income_on_contact">An income cannot be recorded on a Contact wallet.</string>
+    <string name="rule_transaction_cost_link_expense_only">Only an expense can pay a recurring cost.</string>
+    <string name="rule_transaction_income_link_income_only">Only an income can receive a recurring income.</string>
+    <string name="rule_transaction_cost_link_destination">A transfer pays a recurring cost only when it goes to a Contact wallet.</string>
+    <string name="rule_transaction_income_link_source">A transfer receives a recurring income only when it comes from a Contact wallet.</string>
+    <string name="rule_transaction_contact_to_contact_link">A transfer between two Contact wallets never pays anything recurring.</string>
+    <string name="rule_transaction_frozen_recurring_cost">A frozen recurring cost cannot be paid by a new transaction.</string>
+    <string name="rule_transaction_frozen_recurring_income">A frozen recurring income cannot be received by a new transaction.</string>
+    <string name="rule_transaction_occurrence_paid">This occurrence was already paid by another transaction.</string>
+    <string name="rule_transaction_opening_balance">An opening balance cannot be changed.</string>
+    <string name="rule_transaction_coordinates">A place needs both its latitude and its longitude.</string>
+    <string name="rule_transaction_share_transfer_only">Only a transfer can be a share.</string>
+    <string name="rule_transaction_id_taken">This transaction is already back.</string>
+    <string name="rule_draft_type_required">Choose whether it is an expense, an income or a transfer.</string>
+    <string name="rule_draft_amount_required">An amount is required.</string>
+    <string name="rule_draft_date_required">A date is required.</string>
+    <string name="rule_invitation_own">This is your own invitation: send the link to the other person.</string>
+    <string name="rule_invitation_already_linked">You already have a Contact link with this person.</string>
+    <string name="rule_contact_link_not_contact">Only a Contact wallet can be linked.</string>
+    <string name="rule_contact_link_wallet_frozen">A frozen wallet cannot be linked.</string>
+    <string name="rule_contact_link_wallet_linked">This Contact wallet is already linked to someone.</string>
+</resources>

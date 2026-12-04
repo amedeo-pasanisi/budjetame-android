@@ -11,6 +11,10 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Transactions and Drafts** — every ledger rule the server refuses is now said in words, in English and Italian, with the web app's wording, instead of a generic "Check the fields and try again.". The server names each refused rule by a code (a Category of the wrong type, a frozen Wallet, a draft that came from another person and cannot be discarded, a draft that is part of a shared expense, shares that do not add up to the amount, an invitation or a Contact link that cannot be made, …), and the form banner, the Drafts message and the Undo snackbar say that rule, with its amounts filled in. A rule this version of the app does not know yet shows the server's own message. Refusing to discard a draft now says why instead of "Could not discard the draft." (#89, web #152).
+
 ## [v1.14.0] — 2026-12-03
 
 ### Added
