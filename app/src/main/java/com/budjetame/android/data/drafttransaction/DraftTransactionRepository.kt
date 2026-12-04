@@ -27,6 +27,13 @@ interface DraftTransactionGateway {
 
     /** Discard: the Draft is removed, nothing is created, no Undo. */
     suspend fun discard(id: Int)
+
+    /** Approve a correction or a removal of a mirrored pair as it stands
+     * (issue #95, web #158): a replacement changes my Transaction in place
+     * (`[changed]`), a removal removes it (`[]`). A refusal is an
+     * ApiException naming its rule. */
+    suspend fun approveChange(id: Int): List<TransactionDto> =
+        throw UnsupportedOperationException("approveChange")
 }
 
 /** The API-backed DraftTransactionGateway (web issues #122/#123/#125). */
@@ -37,6 +44,8 @@ class ApiDraftTransactionRepository(private val api: DraftTransactionApi) : Draf
     override suspend fun approve(id: Int, edited: TransactionDraft?): TransactionDto = call {
         if (edited == null) api.approve(id) else api.approveEdited(id, createRequestOf(edited))
     }
+
+    override suspend fun approveChange(id: Int): List<TransactionDto> = call { api.approveChange(id) }
 
     override suspend fun discard(id: Int) {
         call { api.discard(id) }

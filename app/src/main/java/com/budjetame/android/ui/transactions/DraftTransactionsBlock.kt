@@ -33,6 +33,7 @@ import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.offersDiscard
+import com.budjetame.android.data.api.offersEdit
 import com.budjetame.android.ui.common.LocalDisplayLocale
 import com.budjetame.android.ui.common.resolve
 import com.budjetame.android.ui.theme.Red600
@@ -164,12 +165,16 @@ private fun DraftRow(
                     contentPadding = ACTION_PADDING,
                     modifier = Modifier.height(32.dp),
                 ) { Text(stringResource(R.string.drafts_approve), fontSize = 12.sp) }
-                OutlinedButton(
-                    onClick = onEdit,
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = ACTION_PADDING,
-                    modifier = Modifier.height(32.dp),
-                ) { Text(stringResource(R.string.common_edit), fontSize = 12.sp) }
+                // A correction or a removal is Approved as it stands: no
+                // Edit (issue #95).
+                if (draft.offersEdit) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = ACTION_PADDING,
+                        modifier = Modifier.height(32.dp),
+                    ) { Text(stringResource(R.string.common_edit), fontSize = 12.sp) }
+                }
                 // Only what the Account's own Assistant wrote can be
                 // Discarded; a mirrored Draft has no Discard (issue #93).
                 if (draft.offersDiscard) {

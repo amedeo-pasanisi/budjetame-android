@@ -364,6 +364,7 @@ internal fun undoRequestOf(row: TransactionDto): TransactionUndoRequest = Transa
     longitude = row.longitude,
     place_name = row.place_name,
     place_id = row.place_id,
+    mirror_key = row.mirror_key,
 )
 
 /**

@@ -17,10 +17,12 @@ import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.WalletType
 import com.budjetame.android.data.api.categoryType
+import com.budjetame.android.data.api.isChange
 import com.budjetame.android.data.api.isMirror
 import com.budjetame.android.data.api.mirrorOwnLeg
 import com.budjetame.android.data.api.mirrorSide
 import com.budjetame.android.data.api.offersDiscard
+import com.budjetame.android.data.api.offersEdit
 import com.budjetame.android.data.api.transactionType
 import com.budjetame.android.data.category.CategoryGateway
 import com.budjetame.android.data.drafttransaction.DraftTransactionGateway
@@ -1147,6 +1149,7 @@ class TransactionsViewModel(
      * reloads the ledger, which now shows the Transaction.
      */
     fun approveDraft(draft: DraftTransactionDto) {
+        if (draft.isChange) return approveDraftChange(draft)
         _uiState.update { it.copy(draftError = null) }
         viewModelScope.launch {
             try {
@@ -1169,10 +1172,42 @@ class TransactionsViewModel(
     }
 
     /**
+     * Approve of a correction or a removal (issue #95, web #158): it changes
+     * or removes a Transaction I already have, so it goes as it stands
+     * through `approve-change` and no form opens. The row goes, and the
+     * write's data-version bump reloads the ledger; a refusal (a frozen
+     * Wallet) is said under the block by its rule, and the refetch puts back
+     * whatever is still pending.
+     */
+    private fun approveDraftChange(draft: DraftTransactionDto) {
+        _uiState.update { it.copy(draftError = null) }
+        viewModelScope.launch {
+            try {
+                val changed = drafts.approveChange(draft.id)
+                _uiState.update { state ->
+                    state.copy(
+                        drafts = state.drafts.filterNot { it.id == draft.id },
+                        savedWarning = if (changed.any { it.warning }) {
+                            UiText.of(R.string.transactions_saved_cash_negative)
+                        } else {
+                            null
+                        },
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(draftError = error.ruleMessageOr(DRAFT_APPROVE_ERROR)) }
+                refreshDrafts()
+            }
+        }
+    }
+
+    /**
      * Edit: the same pre-filled form, opened directly — no request first,
      * no message; its Save goes through Approve all the same.
      */
     fun editDraft(draft: DraftTransactionDto) {
+        // A correction or a removal (issue #95) has no Edit.
+        if (!draft.offersEdit) return
         _uiState.update { it.copy(draftError = null) }
         openDraftForm(draft, error = null)
     }

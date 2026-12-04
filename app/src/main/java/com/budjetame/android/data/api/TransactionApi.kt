@@ -319,6 +319,10 @@ data class TransactionUndoRequest(
     val longitude: String? = null,
     val place_name: String? = null,
     val place_id: String? = null,
+    /** A half of a mirrored pair sends its pair key back, so the pair — or
+     * the pending Draft — comes back instead of an unpaired Transaction
+     * (issue #95, web #158). */
+    val mirror_key: String? = null,
 )
 
 /** The result of a Transaction delete (US10/ID8): the Cash negative-balance

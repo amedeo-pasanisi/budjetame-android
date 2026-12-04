@@ -1292,6 +1292,18 @@ private fun TransactionRow(
                         modifier = Modifier.testTag("tx-mirror-${transaction.id}"),
                     )
                 }
+                // On either half, a correction of mine the other person has
+                // not Approved yet (issue #95, web #158).
+                mirrorChangePendingLine(transaction)?.let { line ->
+                    Text(
+                        text = line.resolve(),
+                        fontSize = 12.sp,
+                        color = MIRROR_AMBER,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("tx-change-pending-${transaction.id}"),
+                    )
+                }
             }
             Text(
                 text = signedAmount(transaction, locale),
