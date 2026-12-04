@@ -75,4 +75,6 @@
     <string name="contact_link_revoke_hint">The link you sent stops working.</string>
     <string name="contact_link_revoking">Revoking…</string>
     <string name="contact_link_revoke_error">Could not revoke the link.</string>
+    <string name="contact_link_new">Create a new link</string>
+    <string name="contact_link_new_hint">A new link replaces this one: the link you sent stops working.</string>
 </resources>

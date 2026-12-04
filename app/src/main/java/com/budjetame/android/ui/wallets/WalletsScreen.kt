@@ -109,6 +109,7 @@ fun WalletsScreen(
                 onNameChange = viewModel::onInviteNameChange,
                 onCreate = viewModel::onCreateInvitation,
                 onRevoke = viewModel::onRevokeInvitationTap,
+                onNewLink = viewModel::onNewInvitationTap,
                 onCut = viewModel::onCutLinkTap,
             ),
         )

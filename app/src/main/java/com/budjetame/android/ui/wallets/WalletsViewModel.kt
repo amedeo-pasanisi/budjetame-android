@@ -87,6 +87,9 @@ data class WalletModalState(
  */
 data class ContactLinkState(
     val name: String = "",
+    /** True while a pending invitation is being replaced by a new link: the
+     * section asks for the name again under the link it shows. */
+    val replacing: Boolean = false,
     val fieldErrors: FieldErrors = emptyMap(),
     val busy: Boolean = false,
     val confirming: Boolean = false,
@@ -345,6 +348,18 @@ class WalletsViewModel(
         updateModal { it.copy(contactLink = it.contactLink.copy(fieldErrors = fieldErrors)) }
         if (fieldErrors.isNotEmpty()) return
         runContactLinkWrite(wallet.id, R.string.contact_link_invite_error) { wallets.createInvitation(wallet.id, name) }
+    }
+
+    /** "Create a new link" under a pending invitation (issue #92): the name
+     * prompt opens, starting from the name I went by; creating replaces the
+     * pending invitation, whose link stops working. */
+    fun onNewInvitationTap() {
+        val modal = _uiState.value.modal ?: return
+        val invitation = modal.wallet?.invitation ?: return
+        if (modal.busy) return
+        updateModal {
+            it.copy(contactLink = ContactLinkState(name = invitation.inviter_name, replacing = true))
+        }
     }
 
     /** Revoke the pending invitation: the first tap arms the confirmation,
