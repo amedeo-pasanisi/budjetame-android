@@ -38,6 +38,8 @@ import com.budjetame.android.ui.common.LedgerJump
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.apiErrorMessage
 import com.budjetame.android.ui.common.parseAmountInput
+import com.budjetame.android.ui.common.ruleMessage
+import com.budjetame.android.ui.common.ruleMessageOr
 import com.budjetame.android.ui.common.serverMessage
 import com.budjetame.android.ui.undo.DeletedEntity
 import com.budjetame.android.ui.undo.UndoSink
@@ -1153,10 +1155,12 @@ class TransactionsViewModel(
         viewModelScope.launch {
             try {
                 drafts.discard(draft.id)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 _uiState.update { state ->
                     state.copy(
-                        draftError = DRAFT_DISCARD_ERROR,
+                        // A refusal that names its rule says it (a mirrored
+                        // Draft has no Discard: `draft.no_discard`).
+                        draftError = error.ruleMessageOr(DRAFT_DISCARD_ERROR),
                         drafts = if (state.drafts.any { it.id == draft.id }) {
                             state.drafts
                         } else {
@@ -1446,10 +1450,11 @@ class TransactionsViewModel(
     private fun savedWarningOf(saved: TransactionDto): UiText? =
         if (saved.warning) UiText.of(R.string.transactions_saved_cash_negative) else null
 
-    /** The message a 422 from Approve carries: the backend's rule as its
-     * `detail` through the error catalogue, else the shared validation copy. */
+    /** The message a 422 from Approve carries: the rule its code names
+     * (web #152), else the backend's `detail` through the error catalogue,
+     * else the shared validation copy. */
     private fun approveRuleMessage(error: ApiException): UiText =
-        error.detail?.let(::serverMessage) ?: UiText.of(R.string.errors_check_fields)
+        error.ruleMessage() ?: error.detail?.let(::serverMessage) ?: UiText.of(R.string.errors_check_fields)
 
     /** The panel filters reset to "all" (web issue #92's taxonomy, plus
      * the type since web issue #136) — wallet, type, category (a Category

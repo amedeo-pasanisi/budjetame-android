@@ -79,6 +79,10 @@ class DraftTransactionsViewModelTest {
     private var discardStatus = 204
     private var approveWarning = false
 
+    /** A 422 body Approve / Discard answer instead of their rules, when set. */
+    private var approveRefusal: String? = null
+    private var discardRefusal: String? = null
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private class NoLocation : DeviceLocation {
@@ -144,6 +148,7 @@ class DraftTransactionsViewModelTest {
                 approve(approvePath.find(path)!!.groupValues[1].toInt(), body)
             method == "DELETE" && draftPath.matches(path) -> {
                 if (discardStatus != 204) return jsonResponse(discardStatus, """{"detail":"boom"}""")
+                discardRefusal?.let { return jsonResponse(422, it) }
                 val id = draftPath.find(path)!!.groupValues[1].toInt()
                 if (draftStore.removeIf { it.id == id }) {
                     MockResponse().setResponseCode(204)
@@ -161,6 +166,7 @@ class DraftTransactionsViewModelTest {
     private fun approve(id: Int, body: String): MockResponse {
         val draft = draftStore.find { it.id == id }
             ?: return jsonResponse(403, """{"detail":"Draft transaction not found"}""")
+        approveRefusal?.let { return jsonResponse(422, it) }
         val fields = if (body.isBlank()) {
             draft
         } else {
@@ -420,6 +426,41 @@ class DraftTransactionsViewModelTest {
         // The form's Save is Approve, never a plain create.
         assertTrue(callsTo("POST", "/api/transactions").isEmpty())
         assertEquals("35.00", viewModel.uiState.value.transactions.single().amount)
+    }
+
+    @Test
+    fun `a coded refusal of Approve is said from the catalog in the form's banner`() = runBlocking {
+        walletStore.add(wallet(1, "Card"))
+        draftStore.add(draft(7))
+        approveRefusal = """{"detail":"This Draft is part of a bundle","code":"draft.in_bundle","params":{}}"""
+        createViewModel()
+        awaitState { it.drafts.isNotEmpty() }
+
+        viewModel.approveDraft(viewModel.uiState.value.drafts.single())
+
+        awaitState { it.modal != null }
+        assertEquals(
+            "This draft is part of a shared expense: approve or discard it whole.",
+            viewModel.uiState.value.modal?.error?.english(),
+        )
+    }
+
+    @Test
+    fun `a coded refusal of Discard is said from the catalog and the draft comes back`() = runBlocking {
+        walletStore.add(wallet(1, "Card"))
+        draftStore.add(draft(7))
+        discardRefusal = """{"detail":"A mirrored Draft cannot be discarded","code":"draft.no_discard","params":{}}"""
+        createViewModel()
+        awaitState { it.drafts.isNotEmpty() }
+
+        viewModel.discardDraft(viewModel.uiState.value.drafts.single())
+
+        awaitState { it.draftError != null }
+        assertEquals(
+            "A draft that came from another person cannot be discarded: ask them to correct or delete what they entered.",
+            viewModel.uiState.value.draftError?.english(),
+        )
+        assertEquals(listOf(7), viewModel.uiState.value.drafts.map { it.id })
     }
 
     @Test

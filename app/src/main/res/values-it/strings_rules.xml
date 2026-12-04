@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rule messages (issue #89, web #152): see values/strings_rules.xml. -->
+<resources>
+    <string name="rule_draft_no_discard">Una bozza che viene da un\'altra persona non si può scartare: chiedile di correggere o eliminare ciò che ha inserito.</string>
+    <string name="rule_draft_fixed_by_mirror">Questa bozza mantiene importo, data e portafoglio Contatto: puoi scegliere solo il tuo portafoglio.</string>
+    <string name="rule_draft_is_change">Questa è una correzione o un\'eliminazione: approvala così com\'è dalla sua scheda.</string>
+    <string name="rule_draft_not_a_change">Solo una correzione o un\'eliminazione di un\'altra persona si approva come modifica.</string>
+    <string name="rule_draft_bundle_incomplete">A questa spesa condivisa manca un importo, una data o una persona: completala nel modulo.</string>
+    <string name="rule_draft_in_bundle">Questa bozza fa parte di una spesa condivisa: approvala o scartala tutta insieme.</string>
+    <string name="rule_paying_wallet_missing">Scegli il portafoglio con cui hai pagato.</string>
+    <string name="rule_paying_wallet_contact">Il portafoglio con cui hai pagato deve essere uno dei tuoi, non un portafoglio Contatto.</string>
+    <string name="rule_shared_expense_no_contacts">Scegli almeno un portafoglio Contatto per cui era anche la spesa.</string>
+    <string name="rule_shared_expense_not_a_contact">Una spesa condivisa si divide solo con portafogli Contatto.</string>
+    <string name="rule_shared_expense_amount_too_small">L\'importo è troppo piccolo per dare un centesimo a ciascuno.</string>
+    <string name="rule_shared_expense_shares_sum">Le quote sommano €%1$s, non €%2$s.</string>
+    <string name="rule_shared_expense_payer_not_contact">Chi ha pagato, se non sei tu, deve essere uno dei tuoi portafogli Contatto.</string>
+    <string name="rule_wallet_frozen">Uno dei portafogli coinvolti è congelato: i portafogli congelati sono in sola lettura.</string>
+    <string name="rule_transaction_category_type">La categoria non è di questo tipo di transazione.</string>
+    <string name="rule_transaction_type">Una transazione è un\'uscita, un\'entrata o un trasferimento.</string>
+    <string name="rule_transaction_transfer_wallets">Un trasferimento ha bisogno di un portafoglio da cui parte e di uno a cui arriva.</string>
+    <string name="rule_transaction_same_wallets">Un trasferimento parte da un portafoglio e arriva a uno diverso.</string>
+    <string name="rule_transaction_transfer_fields">Un trasferimento ha un portafoglio da cui parte e uno a cui arriva, e nessuna categoria.</string>
+    <string name="rule_transaction_transfer_category">Un trasferimento non ha mai una categoria.</string>
+    <string name="rule_transaction_wallet_required">Scegli il portafoglio dell\'uscita o dell\'entrata.</string>
+    <string name="rule_transaction_wallets_transfer_only">Solo un trasferimento passa da un portafoglio a un altro.</string>
+    <string name="rule_transaction_income_on_contact">Un\'entrata non si registra su un portafoglio Contatto.</string>
+    <string name="rule_transaction_cost_link_expense_only">Solo un\'uscita può pagare un\'uscita ricorrente.</string>
+    <string name="rule_transaction_income_link_income_only">Solo un\'entrata può incassare un\'entrata ricorrente.</string>
+    <string name="rule_transaction_cost_link_destination">Un trasferimento paga un\'uscita ricorrente solo se va a un portafoglio Contatto.</string>
+    <string name="rule_transaction_income_link_source">Un trasferimento incassa un\'entrata ricorrente solo se viene da un portafoglio Contatto.</string>
+    <string name="rule_transaction_contact_to_contact_link">Un trasferimento tra due portafogli Contatto non paga mai nulla di ricorrente.</string>
+    <string name="rule_transaction_frozen_recurring_cost">Un\'uscita ricorrente congelata non può essere pagata da una nuova transazione.</string>
+    <string name="rule_transaction_frozen_recurring_income">Un\'entrata ricorrente congelata non può essere incassata da una nuova transazione.</string>
+    <string name="rule_transaction_occurrence_paid">Questa occorrenza è già stata pagata da un\'altra transazione.</string>
+    <string name="rule_transaction_opening_balance">Un saldo iniziale non si può modificare.</string>
+    <string name="rule_transaction_coordinates">Un luogo ha bisogno sia della latitudine sia della longitudine.</string>
+    <string name="rule_transaction_share_transfer_only">Solo un trasferimento può essere una quota.</string>
+    <string name="rule_transaction_id_taken">Questa transazione è già stata ripristinata.</string>
+    <string name="rule_draft_type_required">Scegli se è un\'uscita, un\'entrata o un trasferimento.</string>
+    <string name="rule_draft_amount_required">Serve un importo.</string>
+    <string name="rule_draft_date_required">Serve una data.</string>
+    <string name="rule_invitation_own">Questo è il tuo invito: invia il link all\'altra persona.</string>
+    <string name="rule_invitation_already_linked">Hai già un collegamento contatto con questa persona.</string>
+    <string name="rule_contact_link_not_contact">Solo un portafoglio Contatto può essere collegato.</string>
+    <string name="rule_contact_link_wallet_frozen">Un portafoglio congelato non può essere collegato.</string>
+    <string name="rule_contact_link_wallet_linked">Questo portafoglio Contatto è già collegato a qualcuno.</string>
+</resources>
