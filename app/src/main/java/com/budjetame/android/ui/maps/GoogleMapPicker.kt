@@ -38,10 +38,9 @@ import com.google.android.gms.maps.model.LatLng as GoogleLatLng
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.libraries.places.api.Places
 import com.google.android.libraries.places.api.model.Place as GooglePlace
+import com.google.android.libraries.places.api.net.FetchPlaceRequest
 import com.google.android.libraries.places.api.net.PlacesClient
-import com.google.android.libraries.places.widget.Autocomplete
-import com.google.android.libraries.places.widget.AutocompleteActivity
-import com.google.android.libraries.places.widget.model.AutocompleteActivityMode
+import com.google.android.libraries.places.widget.PlaceAutocomplete
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -89,52 +88,57 @@ fun GoogleMapPicker(
     val placesClient: PlacesClient? = remember(placesInitialized) {
         if (placesInitialized) runCatching { Places.createClient(context) }.getOrNull() else null
     }
-
+    // A search pick is the prediction the new-API autocomplete screen
+    // returns, then one fetchPlace for its coordinates in the same session.
+    // The legacy Autocomplete screen called the legacy Places API, which
+    // refuses this key ("Impossibile caricare i risultati di ricerca").
     val autocompleteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        if (result.resultCode == AutocompleteActivity.RESULT_ERROR) {
-            val status = result.data?.let { runCatching { Autocomplete.getStatusFromIntent(it) }.getOrNull() }
+        val intent = result.data
+        if (result.resultCode == Activity.RESULT_CANCELED) return@rememberLauncherForActivityResult
+        if (result.resultCode != Activity.RESULT_OK || intent == null) {
+            val status = intent?.let { runCatching { PlaceAutocomplete.getResultStatusFromIntent(it) }.getOrNull() }
             searchError = status?.statusMessage ?: status?.toString() ?: ""
             return@rememberLauncherForActivityResult
         }
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        searchError = null
-        val intent = result.data ?: return@rememberLauncherForActivityResult
-        val picked = runCatching { Autocomplete.getPlaceFromIntent(intent) }.getOrNull()
+        val prediction = runCatching { PlaceAutocomplete.getPredictionFromIntent(intent) }.getOrNull()
             ?: return@rememberLauncherForActivityResult
-        val latLng = picked.location ?: return@rememberLauncherForActivityResult
-        val name = picked.displayName
-        val placeId = picked.id
-        // A search pick produces a Place only when the result carries both
-        // name and place_id (the web adapter's rule); anything less stays a
-        // coordinates-only pick.
-        val place = if (!name.isNullOrEmpty() && !placeId.isNullOrEmpty()) {
-            Place(name, placeId)
-        } else {
-            null
-        }
-        onPick(LatLng(latLng.latitude, latLng.longitude), place)
+        val client = placesClient ?: return@rememberLauncherForActivityResult
+        val request = FetchPlaceRequest.builder(
+            prediction.placeId,
+            listOf(GooglePlace.Field.DISPLAY_NAME, GooglePlace.Field.ID, GooglePlace.Field.LOCATION),
+        ).apply {
+            runCatching { PlaceAutocomplete.getSessionTokenFromIntent(intent) }.getOrNull()?.let(::setSessionToken)
+        }.build()
+        client.fetchPlace(request)
+            .addOnSuccessListener { response ->
+                searchError = null
+                val picked = response.place
+                val latLng = picked.location ?: return@addOnSuccessListener
+                val name = picked.displayName
+                val placeId = picked.id
+                // A search pick produces a Place only when the result carries
+                // both name and place_id (the web adapter's rule); anything
+                // less stays a coordinates-only pick.
+                val place = if (!name.isNullOrEmpty() && !placeId.isNullOrEmpty()) {
+                    Place(name, placeId)
+                } else {
+                    null
+                }
+                onPick(LatLng(latLng.latitude, latLng.longitude), place)
+            }
+            .addOnFailureListener { error -> searchError = error.message ?: error.javaClass.simpleName }
     }
 
     Column(modifier = modifier) {
         OutlinedButton(
             onClick = {
                 if (placesClient != null) {
-                    // The autocomplete activity handles billing/key errors
-                    // itself (it returns RESULT_CANCELED), so a failure
-                    // here just never opens a pick.
+                    // The autocomplete screen shows its own load errors; a
+                    // failed result says Google's reason under the button.
                     runCatching {
-                        autocompleteLauncher.launch(
-                            Autocomplete.IntentBuilder(
-                                AutocompleteActivityMode.FULLSCREEN,
-                                listOf(
-                                    GooglePlace.Field.DISPLAY_NAME,
-                                    GooglePlace.Field.ID,
-                                    GooglePlace.Field.LOCATION,
-                                ),
-                            ).build(context),
-                        )
+                        autocompleteLauncher.launch(PlaceAutocomplete.createIntent(context) {})
                     }
                 }
             },
