@@ -76,6 +76,9 @@ fun WalletModal(
     onUnfreeze: () -> Unit,
     onClose: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    /** The Contact link section's actions (issue #92): only the Wallets
+     * screen passes them; it then shows on a Contact Wallet's edit modal. */
+    contactLink: ContactLinkActions? = null,
 ) {
     val locale = LocalDisplayLocale.current
     val wallet = modal.wallet
@@ -176,6 +179,10 @@ fun WalletModal(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 12.dp),
                     )
+                }
+
+                if (wallet != null && modal.showsContactLink && contactLink != null) {
+                    ContactLinkSection(wallet = wallet, state = modal.contactLink, actions = contactLink)
                 }
 
                 if (wallet != null) {
