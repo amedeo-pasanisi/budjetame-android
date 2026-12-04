@@ -17,6 +17,6 @@
     <string name="settings_title">Settings</string>
     <string name="settings_delete_account">Delete account</string>
     <string name="settings_delete_account_description">Permanently deletes your Account and all its data.</string>
-    <string name="settings_delete_account_confirm">This permanently deletes your Account and all its data. Continue?</string>
+    <string name="settings_delete_account_confirm">This permanently deletes your Account and all its data, and cuts every Contact link of yours: the people you were linked with keep their own wallets and transactions. Continue?</string>
     <string name="settings_delete_account_error">Could not delete the Account. Please try again.</string>
 </resources>

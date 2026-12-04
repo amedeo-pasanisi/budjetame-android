@@ -2,6 +2,7 @@ package com.budjetame.android.ui.wallets
 
 import com.budjetame.android.MainDispatcherRule
 import com.budjetame.android.data.api.ApiClient
+import com.budjetame.android.data.api.DataVersion
 import com.budjetame.android.data.api.WalletApi
 import com.budjetame.android.data.api.WalletCreateRequest
 import com.budjetame.android.data.api.WalletDto
@@ -163,7 +164,10 @@ class WalletsViewModelTest {
             }
 
             method == "POST" && path == "/api/wallets/undo" -> {
-                val back = json.decodeFromString<WalletDto>(body).copy(balance = "0.00", frozen = true)
+                // As the backend does: the Wallet comes back frozen and,
+                // a Contact link being cut by the delete, unlinked (#97).
+                val back = json.decodeFromString<WalletDto>(body)
+                    .copy(balance = "0.00", frozen = true, linked = false, linked_name = null, invitation = null)
                 store.add(back)
                 jsonResponse(201, json.encodeToString(back))
             }
@@ -626,6 +630,65 @@ class WalletsViewModelTest {
 
         assertEquals(mistake, json.decodeFromString<WalletDto>(call("POST", "/api/wallets/undo").body))
         assertTrue(stack.state.value.entries.isEmpty())
+        scope.cancel()
+    }
+
+    // --- Ends of a Contact link (#97, web #160) ---
+
+    @Test
+    fun `a linked frozen contact wallet says beforehand that deleting it cuts the link`() = runBlocking {
+        seed(
+            wallet(1, "Chicca", WalletType.CONTACT, "0.00", frozen = true).copy(linked = true, linked_name = "Francesca"),
+            wallet(2, "Old card", WalletType.CREDIT_CARD, "0.00", frozen = true),
+        )
+        createViewModel()
+        awaitLoaded()
+
+        viewModel.openEdit(viewModel.uiState.value.frozenWallets.first { it.id == 1 })
+        assertEquals(
+            "Deleting it also cuts the Contact link with Francesca: their own Contact wallet stays, and an undo brings this one back unlinked.",
+            viewModel.uiState.value.modal?.deleteLinkWarning?.english(),
+        )
+
+        viewModel.openEdit(viewModel.uiState.value.frozenWallets.first { it.id == 2 })
+        assertNull(viewModel.uiState.value.modal?.deleteLinkWarning)
+    }
+
+    @Test
+    fun `deleting a linked frozen contact wallet is offered like any other and its undo brings it back unlinked`() = runBlocking {
+        val chicca = wallet(1, "Chicca", WalletType.CONTACT, "0.00", frozen = true).copy(linked = true, linked_name = "Francesca")
+        seed(chicca)
+        val scope = CoroutineScope(mainRule.dispatcher)
+        lateinit var stack: UndoStack
+        createViewModel(undo = { stack.pushDeleted(it) })
+        stack = UndoStack(
+            scope,
+            System::currentTimeMillis,
+            undoReplayer(
+                ApiTransactionRepository(client.create(TransactionApi::class.java)),
+                repository,
+                ApiRecurringCostRepository(client.create(RecurringCostApi::class.java)),
+                ApiRecurringIncomeRepository(client.create(RecurringIncomeApi::class.java)),
+            ),
+        )
+        awaitLoaded()
+        val versionBefore = DataVersion.version.value
+
+        viewModel.openEdit(viewModel.uiState.value.frozenWallets.single())
+        viewModel.onDeleteTap()
+        val entry = withTimeout(5_000) { stack.state.first { it.entries.isNotEmpty() } }.entries.single()
+
+        assertTrue(calls.toList().any { it.method == "DELETE" && it.path == "/api/wallets/1" })
+        // The delete is a write: the Wallets tab and the pinned Drafts refetch (ADR-0002).
+        assertTrue(DataVersion.version.value > versionBefore)
+
+        stack.undo(entry.key)
+        withTimeout(5_000) { stack.restored.first { it != null } }
+        awaitState { it.frozenWallets.any { wallet -> wallet.id == 1 } }
+
+        val back = viewModel.uiState.value.frozenWallets.single { it.id == 1 }
+        assertFalse(back.linked)
+        assertNull(back.linked_name)
         scope.cancel()
     }
 
