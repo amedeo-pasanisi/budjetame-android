@@ -338,10 +338,10 @@ class DraftBundleViewModelTest {
         loadedWithCard()
         assertNull(card.walletId)
 
-        viewModel.onBundleWalletChange(KEY, 3)
-        viewModel.onBundleCategoryChange(KEY, null)
-        viewModel.onBundleCategoryChange(KEY, 7)
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.onWalletChange(KEY, 3)
+        viewModel.bundles.onCategoryChange(KEY, null)
+        viewModel.bundles.onCategoryChange(KEY, 7)
+        viewModel.bundles.approve(KEY)
 
         awaitState { s -> s.draftItems.isEmpty() && s.transactions.size == 3 }
         val approve = callsTo("POST", "/api/draft-transactions/bundles/$KEY/approve").single()
@@ -359,7 +359,7 @@ class DraftBundleViewModelTest {
         draftStore += dinner(sourceWallet = null)
         loadedWithCard()
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         assertEquals("Choose a wallet.", card.walletError?.english())
         assertTrue(calls.none { it.method == "POST" })
@@ -370,7 +370,7 @@ class DraftBundleViewModelTest {
         draftStore += line(21, TransactionType.EXPENSE, walletId = 11)
         loadedWithCard()
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { s -> s.draftItems.isEmpty() }
         val body = json.parseToJsonElement(callsTo("POST", "/api/draft-transactions/bundles/$KEY/approve").single().body).jsonObject
@@ -383,7 +383,7 @@ class DraftBundleViewModelTest {
         loadedWithCard()
         bundleApproveStatus = 500
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { card.error != null && !card.approving }
         assertEquals("Could not approve the draft.", card.error?.english())
@@ -398,7 +398,7 @@ class DraftBundleViewModelTest {
         draftStore += dinner(destination12 = null)
         loadedWithCard()
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { it.modal?.error != null }
         val modal = viewModel.uiState.value.modal!!
@@ -420,12 +420,12 @@ class DraftBundleViewModelTest {
         assertEquals("20.00", sharedExpense.myTypedShare)
         // The bundle's form keeps the switch on: it cannot become a plain
         // Expense, and Save cannot leave the Drafts behind.
-        viewModel.onSharedExpenseToggle()
+        viewModel.sharedExpense.onToggle()
         assertNotNull(viewModel.uiState.value.modal!!.sharedExpense)
         assertFalse(viewModel.uiState.value.modal!!.sharedExpenseOffered)
 
-        viewModel.onSharedExpenseAdd(12)
-        viewModel.onSharedExpenseShareChange(12, "20.00")
+        viewModel.sharedExpense.onAdd(12)
+        viewModel.sharedExpense.onShareChange(12, "20.00")
         viewModel.submit()
 
         awaitState { s -> s.modal == null && s.draftItems.isEmpty() }
@@ -451,7 +451,7 @@ class DraftBundleViewModelTest {
         assertEquals(2, card.walletId)
         walletStore.replaceAll { if (it.id == 2) it.copy(frozen = true) else it }
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { it.modal?.error != null }
         val modal = viewModel.uiState.value.modal!!
@@ -470,7 +470,7 @@ class DraftBundleViewModelTest {
         draftStore += dinner()
         loadedWithCard()
 
-        viewModel.discardBundle(KEY)
+        viewModel.bundles.discard(KEY)
 
         assertEquals(listOf(5), viewModel.uiState.value.draftItems.map { (it as DraftItem.Row).draft.id })
         withTimeout(5_000) { while (callsTo("DELETE", "/api/draft-transactions/bundles/$KEY").isEmpty()) kotlinx.coroutines.delay(10) }
@@ -484,7 +484,7 @@ class DraftBundleViewModelTest {
         loadedWithCard()
         bundleDiscardStatus = 500
 
-        viewModel.discardBundle(KEY)
+        viewModel.bundles.discard(KEY)
 
         awaitState { s -> s.draftError != null && s.draftItems.isNotEmpty() }
         assertEquals("Could not discard the draft.", viewModel.uiState.value.draftError?.english())

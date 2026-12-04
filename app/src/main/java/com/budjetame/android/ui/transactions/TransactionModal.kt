@@ -157,10 +157,10 @@ fun TransactionModal(
         title = localized {
             Text(
                 stringResource(
-                    when {
+                    when (modal.mode) {
                         // A Shared Expense the Assistant wrote (issue #98).
-                        modal.bundleKey != null -> R.string.drafts_bundle_title
-                        editing -> R.string.transaction_form_title_edit
+                        is TransactionFormMode.ApproveBundle -> R.string.drafts_bundle_title
+                        is TransactionFormMode.Edit -> R.string.transaction_form_title_edit
                         else -> R.string.transaction_form_title_new
                     },
                 ),
@@ -280,10 +280,10 @@ internal fun TransactionForm(
         // `own_wallet_field` stays open.
         val fixed = modal.fixedByMirror
         // A bundle's Shared Expense form (issue #98) has no type selector.
-        if (modal.bundleKey == null) {
+        if (modal.showsTypeSelector) {
             TypeSelector(
                 selected = modal.type,
-                enabled = !editing && !fixed,
+                enabled = modal.typeChoosable,
                 onSelect = onTypeChange,
             )
         }
@@ -391,8 +391,8 @@ internal fun TransactionForm(
                     destinationWalletId = modal.destinationWalletId,
                     sourceError = modal.fieldErrors[TransactionFields.SOURCE],
                     destinationError = modal.fieldErrors[TransactionFields.DESTINATION],
-                    sourceEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.SOURCE),
-                    destinationEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.DESTINATION),
+                    sourceEnabled = modal.transferLegEditable(MirrorOwnLeg.SOURCE),
+                    destinationEnabled = modal.transferLegEditable(MirrorOwnLeg.DESTINATION),
                     onSourceChange = onSourceWalletChange,
                     onDestinationChange = onDestinationWalletChange,
                     onAddWallet = onAddWallet,

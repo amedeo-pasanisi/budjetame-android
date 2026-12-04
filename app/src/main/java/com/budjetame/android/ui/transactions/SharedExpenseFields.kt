@@ -50,7 +50,6 @@ import com.budjetame.android.ui.common.SelectField
 import com.budjetame.android.ui.common.SelectOption
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.resolve
-import com.budjetame.android.ui.common.fieldErrorSupportingText
 import com.budjetame.android.util.Money
 import java.math.BigDecimal
 

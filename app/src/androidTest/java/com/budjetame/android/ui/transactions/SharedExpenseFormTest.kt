@@ -113,7 +113,7 @@ class SharedExpenseFormTest {
             id = 5, type = TransactionType.EXPENSE, amount = "9.00", date = "2026-12-01",
             wallet_id = 1, created_at = "2026-12-01T10:00:00Z",
         )
-        setForm(TransactionsViewModel.ModalState(editing = row, walletId = 1, amount = "9.00", date = "2026-12-01"))
+        setForm(TransactionsViewModel.ModalState(mode = TransactionFormMode.Edit(row), walletId = 1, amount = "9.00", date = "2026-12-01"))
 
         composeRule.onNodeWithTag("tx-split").assertDoesNotExist()
     }
