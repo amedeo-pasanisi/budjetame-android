@@ -1,5 +1,7 @@
 package com.budjetame.android.data.transaction
 
+import com.budjetame.android.data.api.SharedExpenseCreateRequest
+import com.budjetame.android.data.api.SharedExpenseResultDto
 import com.budjetame.android.data.api.TRANSACTION_PAGE_LIMIT
 import com.budjetame.android.data.api.TransactionApi
 import com.budjetame.android.data.api.TransactionCreateRequest
@@ -113,7 +115,56 @@ interface TransactionGateway {
      * and its dated name are exactly what the backend produced (the
      * client never reshapes the workbook). */
     suspend fun export(filters: TransactionFilters): ExportFile
+
+    /** Record a Shared Expense (issue #90, web #153): the server writes my
+     * Share as an Expense and a Share Transfer to each Contact Wallet, and
+     * answers them with the Cash negative-balance indicator. A refused rule
+     * carries its code (#89). The default body keeps the screen fakes that
+     * never split an expense compiling. */
+    suspend fun createSharedExpense(draft: SharedExpenseDraft): SharedExpenseResultDto =
+        throw UnsupportedOperationException("This gateway records no Shared Expense")
 }
+
+/**
+ * What the "Split with others" form drafts (issue #90) — UI-independent,
+ * like [TransactionDraft]. `amount` is the total paid, `walletId` the Wallet
+ * I paid with, `categoryId` my own Share's Category (dropped when I am not
+ * included), `contactWalletIds` the people in the form's order — the order
+ * the leftover cents of the equal split go in, after me.
+ *
+ * Typed Shares (#91, web #154): `contactShares` non-null, one per
+ * `contactWalletIds` entry, and `myShare` non-null exactly when I am one of
+ * the people. A Contact Wallet that paid (#91): `paidByWalletId`, with
+ * `amount` my own Share and no paying Wallet, people or Shares.
+ */
+data class SharedExpenseDraft(
+    val date: String,
+    val amount: String,
+    val description: String?,
+    val walletId: Int?,
+    val categoryId: Int?,
+    val contactWalletIds: List<Int>,
+    val includeMe: Boolean,
+    val myShare: String? = null,
+    val contactShares: List<String>? = null,
+    val paidByWalletId: Int? = null,
+)
+
+/** The wire body of a Shared Expense — `POST /shared-expenses`, and the
+ * bundle Approve's `shared_expense` (issue #98): my Share's Category only
+ * when I am included. */
+internal fun sharedExpenseRequestOf(draft: SharedExpenseDraft) = SharedExpenseCreateRequest(
+    date = draft.date,
+    amount = draft.amount,
+    description = draft.description,
+    wallet_id = draft.walletId,
+    category_id = draft.categoryId.takeIf { draft.includeMe },
+    contact_wallet_ids = draft.contactWalletIds,
+    include_me = draft.includeMe,
+    my_share = draft.myShare,
+    contact_shares = draft.contactShares,
+    paid_by_wallet_id = draft.paidByWalletId,
+)
 
 /**
  * The fields a create or edit form drafts — UI-independent, so a future
@@ -308,6 +359,10 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
         }
     }
 
+    override suspend fun createSharedExpense(draft: SharedExpenseDraft): SharedExpenseResultDto = call {
+        api.createSharedExpense(sharedExpenseRequestOf(draft))
+    }
+
     override suspend fun deleteTransaction(id: Int): TransactionDeleteResultDto =
         call { api.delete(id) }
 
@@ -364,6 +419,8 @@ internal fun undoRequestOf(row: TransactionDto): TransactionUndoRequest = Transa
     longitude = row.longitude,
     place_name = row.place_name,
     place_id = row.place_id,
+    is_share = row.is_share,
+    mirror_key = row.mirror_key,
 )
 
 /**

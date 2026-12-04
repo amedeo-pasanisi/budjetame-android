@@ -7,7 +7,10 @@ import com.budjetame.android.data.api.ApiException
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionDto
+import com.budjetame.android.data.api.MirrorOwnLeg
+import com.budjetame.android.data.api.MirrorSide
 import com.budjetame.android.data.api.RecurringCostDto
 import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.TransactionDto
@@ -15,8 +18,15 @@ import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.WalletType
 import com.budjetame.android.data.api.categoryType
+import com.budjetame.android.data.api.isChange
+import com.budjetame.android.data.api.isMirror
+import com.budjetame.android.data.api.mirrorOwnLeg
+import com.budjetame.android.data.api.mirrorSide
+import com.budjetame.android.data.api.offersDiscard
+import com.budjetame.android.data.api.offersEdit
 import com.budjetame.android.data.api.transactionType
 import com.budjetame.android.data.category.CategoryGateway
+import com.budjetame.android.data.drafttransaction.BundleApproval
 import com.budjetame.android.data.drafttransaction.DraftTransactionGateway
 import com.budjetame.android.data.location.DeviceLocation
 import com.budjetame.android.data.recurringcost.RecurringCostGateway
@@ -25,6 +35,7 @@ import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.LatLng
 import com.budjetame.android.data.transaction.Place
+import com.budjetame.android.data.transaction.SharedExpenseDraft
 import com.budjetame.android.data.transaction.TransactionDraft
 import com.budjetame.android.data.transaction.TransactionFilters
 import com.budjetame.android.data.transaction.TransactionGateway
@@ -38,6 +49,8 @@ import com.budjetame.android.ui.common.LedgerJump
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.apiErrorMessage
 import com.budjetame.android.ui.common.parseAmountInput
+import com.budjetame.android.ui.common.ruleMessage
+import com.budjetame.android.ui.common.ruleMessageOr
 import com.budjetame.android.ui.common.serverMessage
 import com.budjetame.android.ui.undo.DeletedEntity
 import com.budjetame.android.ui.undo.UndoSink
@@ -116,6 +129,9 @@ class TransactionsViewModel(
      * deleted Transaction is reported here, its held row the replay
      * payload. */
     private val undoSink: UndoSink = UndoSink.None,
+    /** The data version this screen refetches on (ADR-0002): the app's one,
+     * unless a test isolates its own. */
+    private val dataVersion: DataVersionClock = DataVersion,
 ) : ViewModel() {
 
     data class UiState(
@@ -142,6 +158,10 @@ class TransactionsViewModel(
         /** The last failed Approve or Discard on a Draft row, shown in the
          * Drafts block; null = none. Cleared by the next Draft action. */
         val draftError: UiText? = null,
+        /** What each Shared Expense card (issue #98) holds beyond its
+         * lines, by bundle key: the touched choices, its errors, its
+         * Approve in flight. */
+        val bundleEdits: Map<String, BundleEdit> = emptyMap(),
         val nextCursor: String? = null,
         val loadingMore: Boolean = false,
         val loadMoreError: UiText? = null,
@@ -185,6 +205,18 @@ class TransactionsViewModel(
          * (ADR-0013), null = closed. */
         val categoryCreate: CategoryCreateState? = null,
     ) {
+        /** The Shared Expense part of the form while "Split with others" is on
+         * (issue #90): the paying Wallets, the people with their Shares,
+         * the suggestions — read from the ledger rows held here — and the
+         * search matches. Null while the switch is off or the form closed. */
+        val sharedExpenseView: SharedExpenseView?
+            get() = modal?.let { form -> form.sharedExpense?.let { sharedExpenseView(form, it, wallets, transactions) } }
+
+        /** What the pinned Drafts block lists (issue #98): a row per Draft,
+         * one card per Shared Expense the Assistant wrote. */
+        val draftItems: List<DraftItem>
+            get() = draftItemsOf(drafts, wallets, bundleEdits)
+
         /** True when any Filters-bar field is set — the search needle is
          * separate, it rides along with the bar's fields (ADR-0009). */
         val filtersActive: Boolean
@@ -253,12 +285,9 @@ class TransactionsViewModel(
      * re-pointed out of qualification: the backend rejects such a write.
      */
     data class ModalState(
-        val editing: TransactionDto? = null,
-        /** The Draft Transaction this form approves (ADR-0036 in the web
-         * repo, ticket #67), null otherwise: the form is the create form,
-         * pre-filled from the Draft, and its Save goes through Approve with
-         * the edited fields instead of the plain create. */
-        val approving: DraftTransactionDto? = null,
+        /** What the form is for: create, edit, or approve a Draft or a
+         * Shared Expense bundle. */
+        val mode: TransactionFormMode = TransactionFormMode.Create,
         val type: TransactionType = TransactionType.EXPENSE,
         val amount: String = "",
         val date: String = "",
@@ -291,16 +320,68 @@ class TransactionsViewModel(
         val requestingLocationPermission: Boolean = false,
         /** The server's rejection banner — never a Field Error. */
         val error: UiText? = null,
+        /** What is left to do, as plain hint text (issue #94): a mirrored
+         * Draft opened by Edit says to pick my own Wallet, or for a Share,
+         * my Category. Null otherwise. */
+        val hint: UiText? = null,
         /** The Field Errors the last Save revealed (ADR-0009), field key
          * ([TransactionFields]) → message; empty = none shown. Typing never
          * clears them — only the next Save refreshes them. */
         val fieldErrors: FieldErrors = emptyMap(),
         val submitting: Boolean = false,
         val deleting: Boolean = false,
+        /** "Split with others" (issue #90, web #153): non-null while the
+         * switch is on — always for [TransactionFormMode.ApproveBundle] — and
+         * Save then records a Shared Expense. */
+        val sharedExpense: SharedExpenseState? = null,
     ) {
-        val isEditing: Boolean get() = editing != null
+        /** The recorded Transaction this form edits, else null. */
+        val editing: TransactionDto? get() = (mode as? TransactionFormMode.Edit)?.transaction
+
+        /** The Draft Transaction this form approves, else null. */
+        val approving: DraftTransactionDto? get() = (mode as? TransactionFormMode.ApproveDraft)?.draft
+
+        /** The Shared Expense bundle this form approves, else null. */
+        val bundleKey: String? get() = (mode as? TransactionFormMode.ApproveBundle)?.key
+
+        val isEditing: Boolean get() = mode is TransactionFormMode.Edit
+
+        /** The switch is offered on a new Expense entered from nothing —
+         * never while editing a Transaction or completing a Draft. */
+        val sharedExpenseOffered: Boolean
+            get() = mode == TransactionFormMode.Create && type == TransactionType.EXPENSE
+
+        /** True when the form completes a mirrored Draft (issue #93, web
+         * #156): its type, amount, date and Contact Wallet are fixed; only
+         * [mirrorOwnLeg] (and Category, Recurring link, Description,
+         * Location) are mine to set. */
+        val fixedByMirror: Boolean get() = approving?.isMirror == true
+
+        /** Whether the type selector is shown: a bundle's form has none. */
+        val showsTypeSelector: Boolean get() = mode !is TransactionFormMode.ApproveBundle
+
+        /** Whether the type can change: only a new Transaction or an
+         * ordinary Draft's form chooses it. */
+        val typeChoosable: Boolean
+            get() = mode == TransactionFormMode.Create || (mode is TransactionFormMode.ApproveDraft && !fixedByMirror)
 
         val isTransfer: Boolean get() = type == TransactionType.TRANSFER
+
+        /** The Transfer leg of a mirrored Draft that is mine to choose. */
+        val mirrorOwnLeg: MirrorOwnLeg? get() = approving?.mirrorOwnLeg
+
+        /** Whether a Transfer's [leg] Wallet can change: never on a recorded
+         * Transaction, and on a mirrored Draft only the leg left to me. */
+        fun transferLegEditable(leg: MirrorOwnLeg): Boolean =
+            !isEditing && (!fixedByMirror || mirrorOwnLeg == leg)
+
+        /** The other side of the edited Transaction, when it is half of a
+         * live mirrored pair (issue #93). */
+        val mirrorSide: MirrorSide? get() = editing?.mirrorSide
+
+        /** "Your change: pending on their side" while a correction I made to
+         * the edited mirrored Transaction waits (issue #95), else null. */
+        val mirrorChange: UiText? get() = editing?.let(::mirrorChangePendingLine)
 
         val busy: Boolean get() = submitting || deleting
 
@@ -370,7 +451,7 @@ class TransactionsViewModel(
         // and this screen refetches in the background. The first emission
         // (the current version) is the initial load.
         viewModelScope.launch {
-            DataVersion.version.collect { reload() }
+            dataVersion.version.collect { reload() }
         }
     }
 
@@ -646,7 +727,7 @@ class TransactionsViewModel(
         _uiState.update { state ->
             state.copy(
                 modal = ModalState(
-                    editing = transaction,
+                    mode = TransactionFormMode.Edit(transaction),
                     type = when (transaction.type) {
                         TransactionType.TRANSFER -> TransactionType.TRANSFER
                         TransactionType.INCOME -> TransactionType.INCOME
@@ -680,7 +761,7 @@ class TransactionsViewModel(
     fun onTypeChange(value: TransactionType) {
         if (value == TransactionType.OPENING_BALANCE) return
         updateModal { modal ->
-            if (modal.isEditing) {
+            if (!modal.typeChoosable) {
                 modal
             } else {
                 val active = activeWallets(_uiState.value.wallets)
@@ -688,6 +769,7 @@ class TransactionsViewModel(
                 when (value) {
                     TransactionType.TRANSFER -> modal.copy(
                         type = value,
+                        sharedExpense = null,
                         categoryId = null,
                         recurringCostId = null,
                         recurringIncomeId = null,
@@ -702,6 +784,7 @@ class TransactionsViewModel(
                     // Error — ADR-0017's rule, enforced at Save.
                     TransactionType.INCOME -> modal.copy(
                         type = value,
+                        sharedExpense = null,
                         walletId = modal.walletId ?: spendable.firstOrNull()?.id,
                         categoryId = null,
                         recurringCostId = null,
@@ -719,17 +802,25 @@ class TransactionsViewModel(
         }
     }
 
-    fun onAmountChange(value: String) = updateModal { it.copy(amount = value, error = null) }
+    // A mirrored Draft's fixed fields (issue #93) ignore edits: the form
+    // shows them disabled, and the server would refuse a change anyway.
 
-    fun onDateChange(value: String) = updateModal { it.copy(date = value, error = null) }
+    fun onAmountChange(value: String) =
+        updateModal { if (it.fixedByMirror) it else it.copy(amount = value, error = null) }
 
-    fun onWalletChange(walletId: Int) = updateModal { it.copy(walletId = walletId, error = null) }
+    fun onDateChange(value: String) =
+        updateModal { if (it.fixedByMirror) it else it.copy(date = value, error = null) }
 
-    fun onSourceWalletChange(walletId: Int) =
-        updateModal { it.copy(sourceWalletId = walletId, error = null) }
+    fun onWalletChange(walletId: Int) =
+        updateModal { if (it.fixedByMirror) it else it.copy(walletId = walletId, error = null) }
 
-    fun onDestinationWalletChange(walletId: Int) =
-        updateModal { it.copy(destinationWalletId = walletId, error = null) }
+    fun onSourceWalletChange(walletId: Int) = updateModal {
+        if (it.transferLegEditable(MirrorOwnLeg.SOURCE)) it.copy(sourceWalletId = walletId, error = null) else it
+    }
+
+    fun onDestinationWalletChange(walletId: Int) = updateModal {
+        if (it.transferLegEditable(MirrorOwnLeg.DESTINATION)) it.copy(destinationWalletId = walletId, error = null) else it
+    }
 
     fun onCategoryChange(categoryId: Int?) = updateModal { it.copy(categoryId = categoryId, error = null) }
 
@@ -745,6 +836,21 @@ class TransactionsViewModel(
 
     fun onDescriptionChange(value: String) =
         updateModal { it.copy(description = value.take(DESCRIPTION_MAX_LENGTH), error = null) }
+
+    // --- Split with others (issue #90, web #153) ---
+
+    /** The Shared Expense part of the form: the switch and its fields. */
+    val sharedExpense = SharedExpenseForm(_uiState)
+
+    /**
+     * Open the create form with "Split with others" on, pre-filled from
+     * [start] (#98: the Assistant's Shared Expense bundle opens this form
+     * after a refusal), as [SharedExpenseForm.fillFrom] reads it.
+     */
+    fun openSharedExpense(start: SharedExpenseDraft) {
+        openCreate()
+        sharedExpense.fillFrom(start)
+    }
 
     // --- Location (ticket #29) ---
 
@@ -1110,6 +1216,7 @@ class TransactionsViewModel(
      * reloads the ledger, which now shows the Transaction.
      */
     fun approveDraft(draft: DraftTransactionDto) {
+        if (draft.isChange) return approveDraftChange(draft)
         _uiState.update { it.copy(draftError = null) }
         viewModelScope.launch {
             try {
@@ -1121,7 +1228,7 @@ class TransactionsViewModel(
                 // form opens pre-filled with the rule in its banner, and its
                 // Save goes back through Approve.
                 if (error.status == 422) {
-                    openDraftForm(draft, approveRuleMessage(error))
+                    openDraftForm(draft, draftApproveRuleMessage(draft, error))
                 } else {
                     onDraftApproveFailed()
                 }
@@ -1132,40 +1239,60 @@ class TransactionsViewModel(
     }
 
     /**
+     * Approve of a correction or a removal (issue #95, web #158): it changes
+     * or removes a Transaction I already have, so it goes as it stands
+     * through `approve-change` and no form opens. The row goes, and the
+     * write's data-version bump reloads the ledger; a refusal (a frozen
+     * Wallet) is said under the block by its rule, and the refetch puts back
+     * whatever is still pending.
+     */
+    private fun approveDraftChange(draft: DraftTransactionDto) {
+        _uiState.update { it.copy(draftError = null) }
+        viewModelScope.launch {
+            try {
+                val changed = drafts.approveChange(draft.id)
+                _uiState.update { state ->
+                    state.copy(
+                        drafts = state.drafts.filterNot { it.id == draft.id },
+                        savedWarning = savedWarningOf(changed.any { it.warning }),
+                    )
+                }
+            } catch (error: Exception) {
+                _uiState.update { it.copy(draftError = error.ruleMessageOr(DRAFT_APPROVE_ERROR)) }
+                refreshDrafts()
+            }
+        }
+    }
+
+    /**
      * Edit: the same pre-filled form, opened directly — no request first,
      * no message; its Save goes through Approve all the same.
      */
     fun editDraft(draft: DraftTransactionDto) {
+        // A correction or a removal (issue #95) has no Edit.
+        if (!draft.offersEdit) return
         _uiState.update { it.copy(draftError = null) }
         openDraftForm(draft, error = null)
     }
 
     /**
-     * Discard: the row goes at once — a Draft has no history, so there is
-     * nothing to undo and no reason to wait — and the request follows; its
-     * success bumps the data version like any write (ADR-0002). A failure
-     * puts the row back where it was, with a message.
+     * Discard: the row goes at once and the request follows; a failure puts
+     * the row back where it was, with a message ([discardAtOnce]).
      */
     fun discardDraft(draft: DraftTransactionDto) {
-        _uiState.update { state ->
-            state.copy(draftError = null, drafts = state.drafts.filterNot { it.id == draft.id })
-        }
-        viewModelScope.launch {
-            try {
-                drafts.discard(draft.id)
-            } catch (_: Exception) {
-                _uiState.update { state ->
-                    state.copy(
-                        draftError = DRAFT_DISCARD_ERROR,
-                        drafts = if (state.drafts.any { it.id == draft.id }) {
-                            state.drafts
-                        } else {
-                            (state.drafts + draft).sortedBy { it.id }
-                        },
-                    )
-                }
-            }
-        }
+        // A mirrored Draft has no Discard (issue #93): the block offers none,
+        // and the server would refuse it (`draft.no_discard`), said by its
+        // rule.
+        if (!draft.offersDiscard) return
+        discardAtOnce(_uiState, viewModelScope, listOf(draft), request = { drafts.discard(draft.id) })
+    }
+
+    // --- A Shared Expense the Assistant wrote, one card (issue #98, web #161) ---
+
+    /** The Shared Expense cards' choices, Approve and Discard. */
+    val bundles = DraftBundleApprovals(_uiState, viewModelScope, drafts) { start, key, message ->
+        openSharedExpense(start)
+        updateModal { it.copy(mode = TransactionFormMode.ApproveBundle(key), error = message) }
     }
 
     /**
@@ -1186,8 +1313,37 @@ class TransactionsViewModel(
         _uiState.update { state ->
             val active = activeWallets(state.wallets)
             val offered = { id: Int? -> id?.takeIf { wanted -> active.any { it.id == wanted } } }
-            val form = ModalState(
-                approving = draft,
+            val ownDefault = spendableWallets(state.wallets).firstOrNull()?.id
+            // A mirrored Draft (issue #93) keeps the other person's Contact
+            // Wallet as sent; the leg left to me starts on a Wallet of my own.
+            val form = if (draft.isMirror) {
+                ModalState(
+                    mode = TransactionFormMode.ApproveDraft(draft),
+                    type = type,
+                    amount = draft.amount.orEmpty(),
+                    date = draft.date.orEmpty(),
+                    walletId = if (transfer) null else draft.wallet_id,
+                    sourceWalletId = when {
+                        !transfer -> null
+                        draft.mirrorOwnLeg == MirrorOwnLeg.SOURCE -> offered(draft.source_wallet_id) ?: ownDefault
+                        else -> draft.source_wallet_id
+                    },
+                    destinationWalletId = when {
+                        !transfer -> null
+                        draft.mirrorOwnLeg == MirrorOwnLeg.DESTINATION ->
+                            offered(draft.destination_wallet_id) ?: ownDefault
+                        else -> draft.destination_wallet_id
+                    },
+                    categoryId = if (transfer) null else draft.category_id,
+                    recurringCostId = draft.recurring_cost_id,
+                    recurringIncomeId = draft.recurring_income_id,
+                    description = draft.description.orEmpty(),
+                    error = error,
+                    // Edit opens with no banner, but says what is left to do.
+                    hint = if (error == null) mirrorLeftToDo(draft) else null,
+                )
+            } else ModalState(
+                mode = TransactionFormMode.ApproveDraft(draft),
                 type = type,
                 amount = draft.amount.orEmpty(),
                 date = draft.date.orEmpty(),
@@ -1232,7 +1388,7 @@ class TransactionsViewModel(
             state.copy(
                 drafts = state.drafts.filterNot { it.id == draft.id },
                 modal = null,
-                savedWarning = savedWarningOf(saved),
+                savedWarning = savedWarningOf(saved.warning),
             )
         }
     }
@@ -1259,7 +1415,7 @@ class TransactionsViewModel(
                     it.copy(
                         submitting = false,
                         error = if (error.status == 422) {
-                            approveRuleMessage(error)
+                            draftApproveRuleMessage(draft, error)
                         } else {
                             DRAFT_APPROVE_ERROR
                         },
@@ -1280,13 +1436,21 @@ class TransactionsViewModel(
     fun submit() {
         val modal = _uiState.value.modal ?: return
         if (!modal.canSave) return
-        val fieldErrors = validateTransactionForm(modal, _uiState.value.wallets)
+        val sharedExpense = modal.sharedExpense
+        val fieldErrors = if (sharedExpense != null) {
+            validateSharedExpenseForm(modal, sharedExpense, _uiState.value.wallets)
+        } else {
+            validateTransactionForm(modal, _uiState.value.wallets)
+        }
         updateModal { it.copy(fieldErrors = fieldErrors) }
         if (fieldErrors.isNotEmpty()) return
-        when {
-            modal.approving != null -> approveFromForm(modal)
-            modal.isEditing -> update(modal)
-            else -> create()
+        if (sharedExpense != null) return saveSharedExpense(modal, sharedExpense)
+        when (modal.mode) {
+            is TransactionFormMode.ApproveDraft -> approveFromForm(modal)
+            is TransactionFormMode.Edit -> update(modal)
+            TransactionFormMode.Create -> create()
+            // A bundle's form always carries its Shared Expense.
+            is TransactionFormMode.ApproveBundle -> Unit
         }
     }
 
@@ -1344,7 +1508,7 @@ class TransactionsViewModel(
                 _uiState.update { state ->
                     state.copy(
                         modal = null,
-                        savedWarning = savedWarningOf(saved),
+                        savedWarning = savedWarningOf(saved.warning),
                     )
                 }
             } catch (error: ApiException) {
@@ -1364,6 +1528,34 @@ class TransactionsViewModel(
         }
     }
 
+    /** Save with the switch on: one `POST /shared-expenses`, which writes
+     * ordinary Transactions, or — completing an Assistant's bundle (issue
+     * #98) — the bundle Approve with the form's whole Shared Expense, so the
+     * Drafts go in the same step. The ledger and Balances follow through the
+     * data version bump (ADR-0002); a refused rule is said by its code (#89)
+     * in the form banner. */
+    private fun saveSharedExpense(modal: ModalState, form: SharedExpenseState) {
+        val draft = sharedExpenseDraftOf(modal, form, _uiState.value.wallets)
+        val bundleKey = modal.bundleKey
+        viewModelScope.launch {
+            updateModal { it.copy(submitting = true, error = null) }
+            try {
+                if (bundleKey == null) {
+                    val result = transactions.createSharedExpense(draft)
+                    _uiState.update { it.copy(modal = null, savedWarning = savedWarningOf(result.warning)) }
+                } else {
+                    val result = drafts.approveBundle(bundleKey, BundleApproval.Form(draft))
+                    _uiState.update { DraftBundleApprovals.written(it, bundleKey, result) }
+                }
+            } catch (error: ApiException) {
+                val fallback = UiText.of(R.string.errors_shared_expense_save)
+                updateModal { it.copy(submitting = false, error = apiErrorMessage(error, fallback, fallback)) }
+            } catch (_: Exception) {
+                updateModal { it.copy(submitting = false, error = UiText.of(R.string.errors_shared_expense_save)) }
+            }
+        }
+    }
+
     private fun update(modal: ModalState) {
         val transaction = modal.editing ?: return
         viewModelScope.launch {
@@ -1373,7 +1565,7 @@ class TransactionsViewModel(
                 _uiState.update { state ->
                     state.copy(
                         modal = null,
-                        savedWarning = savedWarningOf(saved),
+                        savedWarning = savedWarningOf(saved.warning),
                     )
                 }
             } catch (error: ApiException) {
@@ -1442,14 +1634,28 @@ class TransactionsViewModel(
         )
     }
 
-    /** The post-write Cash negative-balance banner of a save (ticket #20). */
-    private fun savedWarningOf(saved: TransactionDto): UiText? =
-        if (saved.warning) UiText.of(R.string.transactions_saved_cash_negative) else null
+    /** A refused Approve's banner: a mirrored Draft (issue #93, web #156)
+     * says the rule by its code, else what is left to do — pick my own
+     * Wallet, or for one with no own leg, my Category; any other Draft says
+     * the ledger's message, as the Transaction form does. */
+    private fun draftApproveRuleMessage(draft: DraftTransactionDto, error: ApiException): UiText =
+        if (draft.isMirror) {
+            error.ruleMessage() ?: mirrorLeftToDo(draft)
+        } else {
+            approveRuleMessage(error)
+        }
 
-    /** The message a 422 from Approve carries: the backend's rule as its
-     * `detail` through the error catalogue, else the shared validation copy. */
+    /** What a mirrored Draft leaves to me (issue #94): my own Wallet, or
+     * for a Share (no own leg), my Category. */
+    private fun mirrorLeftToDo(draft: DraftTransactionDto): UiText = UiText.of(
+        if (draft.mirrorOwnLeg == null) R.string.drafts_mirror_pick_category else R.string.drafts_mirror_pick_wallet,
+    )
+
+    /** The message a 422 from Approve carries: the rule its code names
+     * (web #152), else the backend's `detail` through the error catalogue,
+     * else the shared validation copy. */
     private fun approveRuleMessage(error: ApiException): UiText =
-        error.detail?.let(::serverMessage) ?: UiText.of(R.string.errors_check_fields)
+        error.ruleMessage() ?: error.detail?.let(::serverMessage) ?: UiText.of(R.string.errors_check_fields)
 
     /** The panel filters reset to "all" (web issue #92's taxonomy, plus
      * the type since web issue #136) — wallet, type, category (a Category
@@ -1652,3 +1858,7 @@ class TransactionsViewModel(
             UiText.of(R.string.errors_transactions_gps)
     }
 }
+
+/** The post-write Cash negative-balance banner of a save (ticket #20). */
+internal fun savedWarningOf(warning: Boolean): UiText? =
+    if (warning) UiText.of(R.string.transactions_saved_cash_negative) else null

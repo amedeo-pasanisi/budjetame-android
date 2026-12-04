@@ -28,6 +28,17 @@ data class DraftTransactionDto(
     val recurring_income_id: Int? = null,
     val description: String? = null,
     val created_at: String,
+    /** Mirroring (web #156; values and readers in Mirroring.kt). */
+    val origin: String = DraftOrigin.ASSISTANT,
+    val purpose: String = DraftPurpose.NEW,
+    /** Opaque: group by it, never parse it. */
+    val bundle_key: String? = null,
+    val bundle_kind: String? = null,
+    /** A mirrored Draft's author: the name I know the other person by. */
+    val entered_by: String? = null,
+    /** `source_wallet_id` / `destination_wallet_id`: the Transfer leg of a
+     * mirrored Draft left for a Wallet of my own; null otherwise. */
+    val own_wallet_field: String? = null,
 )
 
 /**
@@ -52,6 +63,36 @@ interface DraftTransactionApi {
     suspend fun approveEdited(@Path("id") id: Int, @Body body: TransactionCreateRequest): TransactionDto
 
     /** Discard: 204; nothing is created, and there is no Undo. */
+    /** Approve a correction or a removal of a mirrored pair as it stands
+     * (issue #95, web #158): no body; answers `[changed]` for a
+     * replacement, `[]` after a removal. */
+    @POST("draft-transactions/{id}/approve-change")
+    suspend fun approveChange(@Path("id") id: Int): List<TransactionDto>
+
     @DELETE("draft-transactions/{id}")
     suspend fun discard(@Path("id") id: Int)
+
+    /** Approve a Shared Expense the Assistant wrote, whole (issue #98, web
+     * #161): every Transaction its lines say, or none, answered like
+     * `POST /shared-expenses`; the Drafts go in the same step. */
+    @POST("draft-transactions/bundles/{key}/approve")
+    suspend fun approveBundle(@Path("key") key: String, @Body body: DraftBundleApproveRequest): SharedExpenseResultDto
+
+    /** Discard a Shared Expense the Assistant wrote, whole: 204, no Undo. */
+    @DELETE("draft-transactions/bundles/{key}")
+    suspend fun discardBundle(@Path("key") key: String)
 }
+
+/**
+ * The bundle Approve's body (web `DraftBundleApprove`, extra="forbid"):
+ * from the card, the paying Wallet and my Share's Category chosen once
+ * (absent = keep what the lines carry); from the Shared Expense form opened
+ * after a refusal, the form's whole Shared Expense in place of the lines.
+ * Null fields stay off the wire.
+ */
+@Serializable
+data class DraftBundleApproveRequest(
+    val wallet_id: Int? = null,
+    val category_id: Int? = null,
+    val shared_expense: SharedExpenseCreateRequest? = null,
+)

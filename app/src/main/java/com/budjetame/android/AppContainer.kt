@@ -10,6 +10,8 @@ import com.budjetame.android.data.api.AssistantSettingsApi
 import com.budjetame.android.data.api.AuthApi
 import com.budjetame.android.data.api.BackupApi
 import com.budjetame.android.data.api.CategoryApi
+import com.budjetame.android.data.api.ChangeStream
+import com.budjetame.android.data.api.LiveSignal
 import com.budjetame.android.data.api.DashboardApi
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.RecurringCostApi
@@ -38,6 +40,9 @@ import com.budjetame.android.data.recurringcost.ApiRecurringCostRepository
 import com.budjetame.android.data.recurringincome.ApiRecurringIncomeRepository
 import com.budjetame.android.data.transaction.ApiTransactionRepository
 import com.budjetame.android.data.wallet.ApiWalletRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Manual composition root (ADR-0001 keeps the app single-module; constructor
@@ -51,6 +56,14 @@ class AppContainer(context: Context) {
     val session = Session(tokenStore)
 
     private val api = ApiClient(BuildConfig.API_BASE_URL) { session.token }
+
+    /** The live signal (issue #96, ADR-0012): the `/changes` stream, open
+     * while signed in and in the foreground, bumping DataVersion when
+     * another Account did something this one's data shows. */
+    val liveSignal = LiveSignal(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        stream = ChangeStream(api.streamingClient(), BuildConfig.API_BASE_URL)::run,
+    )
 
     /** Also the Account's Locale (issue #59): see [ApiAuthRepository.locale]. */
     val authRepository = ApiAuthRepository(

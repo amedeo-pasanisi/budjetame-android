@@ -37,10 +37,44 @@
     <string name="wallet_form_unfreeze_description">Restore this wallet: it will accept transactions again and reappear in its type section.</string>
     <string name="wallet_form_delete">Delete wallet</string>
     <string name="wallet_form_delete_hint">A frozen wallet with no transactions can be deleted for good. You can undo for ten seconds.</string>
+    <string name="wallet_form_delete_cuts_link">Deleting it also cuts the Contact link with %1$s: their own Contact wallet stays, and an undo brings this one back unlinked.</string>
     <string name="wallet_form_freeze">Freeze wallet</string>
     <!-- %1$s: zero (€0.00), %2$s: the current balance, both formatted. -->
     <string name="wallet_form_freeze_balance">Freeze requires %1$s balance (currently %2$s)</string>
     <!-- %1$s: zero, formatted (€0.00). -->
     <string name="wallet_form_freeze_description">Hides the wallet and makes it read-only. Only possible at %1$s balance; its transactions stay visible.</string>
     <string name="wallet_form_amount_placeholder">0.00</string>
+
+    <!-- Contact link (issue #92, web #155): the section of a Contact Wallet's modal. -->
+    <!-- A linked row's subtitle suffix: "<type label> · Linked with <name>". -->
+    <string name="wallets_linked_subtitle">%1$s · Linked with %2$s</string>
+    <string name="contact_link_title">Contact link</string>
+    <!-- %1$s: the other person's name. -->
+    <string name="contact_link_linked">Linked with %1$s</string>
+    <string name="contact_link_linked_hint">This wallet is tied to the Contact wallet %1$s keeps for you.</string>
+    <string name="contact_link_cut">Cut link</string>
+    <string name="contact_link_cut_confirm">Tap again to cut the link</string>
+    <string name="contact_link_cut_hint">You both keep your wallets and transactions.</string>
+    <string name="contact_link_cutting">Cutting…</string>
+    <string name="contact_link_cut_error">Could not cut the link.</string>
+    <!-- %1$s: the Contact Wallet's name. -->
+    <string name="contact_link_invite_hint">Invite %1$s to link this wallet with the Contact wallet they keep for you.</string>
+    <string name="contact_link_invite_name">Your name</string>
+    <string name="contact_link_invite_name_hint">They see this name, never your email.</string>
+    <string name="contact_link_invite_create">Create invitation link</string>
+    <string name="contact_link_invite_creating">Creating…</string>
+    <string name="contact_link_invite_error">Could not create the invitation.</string>
+    <string name="contact_link_invitation_label">Invitation link</string>
+    <!-- %1$s: the Contact Wallet's name; %2$s: the name I go by. -->
+    <string name="contact_link_invitation_hint">Send this link to %1$s. It works once, and they will see you as %2$s.</string>
+    <string name="contact_link_invitation_copy">Copy link</string>
+    <string name="contact_link_invitation_copied">Copied</string>
+    <string name="contact_link_invitation_share">Share</string>
+    <string name="contact_link_revoke">Revoke link</string>
+    <string name="contact_link_revoke_confirm">Tap again to revoke</string>
+    <string name="contact_link_revoke_hint">The link you sent stops working.</string>
+    <string name="contact_link_revoking">Revoking…</string>
+    <string name="contact_link_revoke_error">Could not revoke the link.</string>
+    <string name="contact_link_new">Create a new link</string>
+    <string name="contact_link_new_hint">A new link replaces this one: the link you sent stops working.</string>
 </resources>

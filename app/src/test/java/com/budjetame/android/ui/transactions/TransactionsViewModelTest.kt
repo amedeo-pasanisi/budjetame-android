@@ -7,7 +7,7 @@ import com.budjetame.android.data.api.CategoryApi
 import com.budjetame.android.data.api.CategoryCreateRequest
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
-import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.IntervalUnit
@@ -119,6 +119,10 @@ private const val PIN_TAKEN = "This Occurrence was already paid by another Trans
  */
 class TransactionsViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -149,6 +153,10 @@ class TransactionsViewModelTest {
     private var recurringCostsStatus = 200
     private var recurringIncomesStatus = 200
     private var createStatus = 201
+
+    /** A 422 body the create answers instead of its rules, when set: the
+     * error shapes of web #152 (coded, with params, unknown code, schema). */
+    private var createRefusal: String? = null
     private var walletCreateStatus = 201
     private var categoryCreateStatus = 201
     private var updateStatus = 200
@@ -199,6 +207,7 @@ class TransactionsViewModelTest {
         recurringCostsStatus = 200
         recurringIncomesStatus = 200
         createStatus = 201
+        createRefusal = null
         walletCreateStatus = 201
         categoryCreateStatus = 201
         updateStatus = 200
@@ -228,7 +237,7 @@ class TransactionsViewModelTest {
         seed: LedgerJump? = null,
         undo: UndoSink = UndoSink.None,
     ) {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         val transactions = ApiTransactionRepository(client.create(TransactionApi::class.java))
         transactionsRepository = transactions
         val wallets = ApiWalletRepository(client.create(WalletApi::class.java))
@@ -239,6 +248,7 @@ class TransactionsViewModelTest {
         recurringCostsRepository = recurringCosts
         recurringIncomesRepository = recurringIncomes
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = transactions,
             wallets = wallets,
             categories = categories,
@@ -416,6 +426,7 @@ class TransactionsViewModelTest {
      * Occurrence, exactly what its list view advertises. */
     private fun createTransaction(body: String): MockResponse {
         if (createStatus != 201) return jsonResponse(createStatus, """{"detail":"boom"}""")
+        createRefusal?.let { return jsonResponse(422, it) }
         val create = json.decodeFromString<TransactionCreateRequest>(body)
         createRuleError(create)?.let { error ->
             return jsonResponse(422, """{"detail":"$error"}""")
@@ -2032,7 +2043,7 @@ class TransactionsViewModelTest {
         // A write elsewhere (the Recurring tab creating a definition) bumps
         // the data version; the background reload refreshes the options too.
         seedRecurringCosts(recurringCost(1, "Rent"), recurringCost(2, "Gym"))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.recurringCosts.any { c -> c.name == "Gym" } }
     }
 
@@ -2497,7 +2508,7 @@ class TransactionsViewModelTest {
         awaitLoaded()
 
         listStatus = 500
-        DataVersion.bump()
+        dataVersion.bump()
         withTimeout(5_000) {
             while (listCalls().size < 2) delay(10)
         }
@@ -2927,6 +2938,80 @@ class TransactionsViewModelTest {
         assertEquals("Saved — this made a Cash wallet negative.", viewModel.uiState.value.savedWarning?.english())
     }
 
+    /** Submit a valid Expense and return the banner the refusal leaves. */
+    private suspend fun bannerAfterRefusal(refusal: String): String {
+        createRefusal = refusal
+        viewModel.openCreate()
+        viewModel.onAmountChange("5.00")
+        viewModel.submit()
+        awaitState { it.modal?.error != null && it.modal?.submitting == false }
+        return viewModel.uiState.value.modal!!.error!!.english().also { viewModel.closeModal() }
+    }
+
+    @Test
+    fun `a refusal with a known rule code is said from the catalog, not the detail`() = runBlocking {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"))
+        createViewModel()
+        awaitLoaded()
+
+        assertEquals(
+            "The category is not of this kind of transaction.",
+            bannerAfterRefusal(
+                """{"detail":"A Category attaches only to Transactions of its Type",""" +
+                    """"code":"transaction.category_type","params":{}}""",
+            ),
+        )
+    }
+
+    @Test
+    fun `a rule code's params fill its sentence`() = runBlocking {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"))
+        createViewModel()
+        awaitLoaded()
+
+        assertEquals(
+            "The shares add up to €9.00, not €10.00.",
+            bannerAfterRefusal(
+                """{"detail":"The Shares must sum exactly to the amount","code":"shared_expense.shares_sum",""" +
+                    """"params":{"sum":"9.00","amount":"10.00"}}""",
+            ),
+        )
+    }
+
+    @Test
+    fun `an unknown rule code falls back to the detail the server sent`() = runBlocking {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"))
+        createViewModel()
+        awaitLoaded()
+
+        assertEquals(
+            "A rule this app does not know yet",
+            bannerAfterRefusal("""{"detail":"A rule this app does not know yet","code":"future.rule","params":{}}"""),
+        )
+        // An unknown code whose detail the catalogue knows still says it in the Account's Locale.
+        assertEquals(
+            "Frozen Wallets are read-only",
+            bannerAfterRefusal("""{"detail":"Frozen Wallets are read-only","code":"future.frozen","params":{}}"""),
+        )
+    }
+
+    @Test
+    fun `errors without a code behave as before`() = runBlocking {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"))
+        createViewModel()
+        awaitLoaded()
+
+        // A detail the catalogue knows names its rule.
+        assertEquals("Frozen Wallets are read-only", bannerAfterRefusal("""{"detail":"Frozen Wallets are read-only"}"""))
+        // An unknown detail without a code keeps the generic line.
+        assertEquals("Check the fields and try again.", bannerAfterRefusal("""{"detail":"Some new rule"}"""))
+        // A schema 422: a list detail and no code.
+        assertEquals(
+            "Check the fields and try again.",
+            bannerAfterRefusal("""{"detail":[{"loc":["body","amount"],"msg":"field required","type":"missing"}]}"""),
+        )
+    }
+
     @Test
     fun `create and update failures map through the web's error contract`() = runBlocking {
         seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"))
@@ -2951,7 +3036,7 @@ class TransactionsViewModelTest {
 
         updateStatus = 500
         seedTransactions(transaction(1, TransactionType.EXPENSE, "5.00", "2026-08-01", walletId = 1))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.transactions.any { t -> t.id == 1 } }
         viewModel.openEdit(viewModel.uiState.value.transactions.first { it.id == 1 })
         viewModel.onAmountChange("6.00")
@@ -3124,7 +3209,7 @@ class TransactionsViewModelTest {
         // A write elsewhere (the Recurring tab creating a definition) bumps
         // the data version; the background reload refreshes the picker too.
         seedRecurringCosts(recurringCost(1, "Rent"))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.recurringCosts.any { cost -> cost.name == "Rent" } }
     }
 
@@ -3312,7 +3397,7 @@ class TransactionsViewModelTest {
         // A write elsewhere (the Recurring tab creating a definition) bumps
         // the data version; the background reload refreshes the picker too.
         seedRecurringIncomes(recurringIncome(1, "Salary"))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.recurringIncomes.any { income -> income.name == "Salary" } }
     }
 

@@ -27,8 +27,11 @@ import java.util.concurrent.TimeUnit
  * The global cache clock (ADR-0002, mirroring the web app's ADR-0022): every
  * successful write through the transport bumps the version, and screens
  * re-fetch in the background when it changes. Failed writes never bump.
+ * The app runs on the one [DataVersion]; a test hands its own clock to the
+ * [ApiClient] and the ViewModels it builds, so a late write of another test
+ * can never bump it.
  */
-object DataVersion {
+open class DataVersionClock {
     private val _version = MutableStateFlow(0L)
     val version: StateFlow<Long> = _version.asStateFlow()
 
@@ -39,17 +42,28 @@ object DataVersion {
     fun current(): Long = _version.value
 }
 
+/** The app's one data version (ADR-0002). */
+object DataVersion : DataVersionClock()
+
 /**
  * A non-OK API response, carrying the backend's `detail` when it had one —
  * a string, or the `message` field of a structured detail (e.g. the category
  * merge conflict, ADR-0007 in the web repo). `detailObject` keeps the whole
  * structured detail readable for typed conflicts like the merge offer.
+ *
+ * A refused ledger rule (web #152) also names itself: [code] is its stable
+ * rule code (`shared_expense.shares_sum`) and [params] the values its
+ * sentence needs, said from the string catalog by `ruleMessage`
+ * (ui/common/RuleMessages.kt). An error without a code carries `null` and
+ * an empty map.
  */
 open class ApiException(
     val status: Int,
     val detail: String?,
     val detailObject: JsonObject? = null,
     message: String,
+    val code: String? = null,
+    val params: Map<String, String> = emptyMap(),
 ) : Exception(message)
 
 /** Map a Retrofit HttpException to an ApiException with the parsed detail. */
@@ -61,6 +75,8 @@ fun HttpException.toApiException(): ApiException {
         detail = detail.message,
         detailObject = detail.detailObject,
         message = detail.message ?: "Request failed (${code()})",
+        code = detail.code,
+        params = detail.params,
     )
 }
 
@@ -76,21 +92,34 @@ fun Response<*>.toApiException(): ApiException {
         detail = detail.message,
         detailObject = detail.detailObject,
         message = detail.message ?: "Request failed (${code()})",
+        code = detail.code,
+        params = detail.params,
     )
 }
 
-/** One parsed `detail`: its message and the raw object, from one body read. */
-private data class ParsedDetail(val message: String?, val detailObject: JsonObject?)
+/** One parsed error body: its `detail` message and raw object, plus the
+ * rule's `code` and `params` when it named itself, from one body read. */
+private data class ParsedDetail(
+    val message: String?,
+    val detailObject: JsonObject?,
+    val code: String? = null,
+    val params: Map<String, String> = emptyMap(),
+)
 
 private fun parseDetail(body: ResponseBody?): ParsedDetail {
     val content = body?.string() ?: return ParsedDetail(null, null)
     return try {
-        val detail = Json.parseToJsonElement(content).jsonObject["detail"] ?: return ParsedDetail(null, null)
-        when (detail) {
+        val root = Json.parseToJsonElement(content).jsonObject
+        val code = (root["code"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val params = (root["params"] as? JsonObject).orEmpty()
+            .mapNotNull { (key, value) -> (value as? JsonPrimitive)?.let { key to it.content } }
+            .toMap()
+        val parsed = when (val detail = root["detail"]) {
             is JsonPrimitive -> if (detail.isString) ParsedDetail(detail.content, null) else ParsedDetail(null, null)
             is JsonObject -> ParsedDetail(detailMessage(detail), detail)
             else -> ParsedDetail(null, null)
         }
+        parsed.copy(code = code, params = params)
     } catch (_: Exception) {
         ParsedDetail(null, null)
     }
@@ -106,7 +135,13 @@ private fun detailMessage(detail: JsonObject): String? {
  * token, the write-bump rule (ADR-0002), and JSON configuration. Resource
  * modules go through the Retrofit services this client creates.
  */
-class ApiClient(baseUrl: String, tokenProvider: () -> String?) {
+class ApiClient(
+    baseUrl: String,
+    /** The clock a successful write bumps: the app's one, unless a test
+     * isolates its own. */
+    private val dataVersion: DataVersionClock = DataVersion,
+    tokenProvider: () -> String?,
+) {
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -147,7 +182,7 @@ class ApiClient(baseUrl: String, tokenProvider: () -> String?) {
             // during Verification would look like a write.
             val isExempt = request.url.encodedPath in WRITE_EXEMPT_PATHS
             if (response.isSuccessful && request.method != "GET" && !isExempt) {
-                DataVersion.bump()
+                dataVersion.bump()
             }
             response
         }
@@ -172,9 +207,18 @@ class ApiClient(baseUrl: String, tokenProvider: () -> String?) {
 
     fun <T> create(service: Class<T>): T = retrofit.create(service)
 
+    /** The client for the live signal's stream (ADR-0012): the same bearer
+     * header and connection pool, but a read timeout that outlasts the
+     * server's 20 s keep-alive, so an idle stream is never cut while a
+     * silently dead one is still noticed. */
+    fun streamingClient(): OkHttpClient = httpClient.newBuilder()
+        .readTimeout(STREAM_READ_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     companion object {
         private const val ASSISTANT_TURNS_PATH = "/assistant/turns"
         private const val ASSISTANT_TURN_READ_SECONDS = 90
+        private const val STREAM_READ_SECONDS = 60L
 
         private val WRITE_EXEMPT_PATHS = setOf(
             "/api/import/preview",

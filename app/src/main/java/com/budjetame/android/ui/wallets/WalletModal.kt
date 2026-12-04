@@ -76,6 +76,9 @@ fun WalletModal(
     onUnfreeze: () -> Unit,
     onClose: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    /** The Contact link section's actions (issue #92): only the Wallets
+     * screen passes them; it then shows on a Contact Wallet's edit modal. */
+    contactLink: ContactLinkActions? = null,
 ) {
     val locale = LocalDisplayLocale.current
     val wallet = modal.wallet
@@ -178,6 +181,10 @@ fun WalletModal(
                     )
                 }
 
+                if (wallet != null && modal.showsContactLink && contactLink != null) {
+                    ContactLinkSection(wallet = wallet, state = modal.contactLink, actions = contactLink)
+                }
+
                 if (wallet != null) {
                     if (wallet.frozen) {
                         UnfreezeSection(
@@ -189,7 +196,10 @@ fun WalletModal(
                         onDelete?.let { delete ->
                             DeleteSection(
                                 label = stringResource(R.string.wallet_form_delete),
-                                hint = stringResource(R.string.wallet_form_delete_hint),
+                                hint = listOfNotNull(
+                                    stringResource(R.string.wallet_form_delete_hint),
+                                    modal.deleteLinkWarning?.resolve(),
+                                ).joinToString(" "),
                                 isDeleting = modal.deleting,
                                 enabled = !modal.busy,
                                 deleteError = modal.deleteError?.resolve(),

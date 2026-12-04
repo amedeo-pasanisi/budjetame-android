@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Dividi con altri" su una nuova uscita (issue #90, web #153). -->
+<resources>
+    <string name="shared_expense_form_wallet">Pagata con</string>
+    <string name="shared_expense_form_people">Per</string>
+    <string name="shared_expense_form_people_hint">Divisa in parti uguali tra te e le persone che aggiungi. Togli la spunta da te per qualcosa che hai pagato interamente per altri.</string>
+    <string name="shared_expense_form_me">Io</string>
+    <string name="shared_expense_form_add">Aggiungi qualcuno…</string>
+    <string name="shared_expense_form_add_label">Aggiungi qualcuno</string>
+    <string name="shared_expense_form_add_person">Aggiungi %1$s</string>
+    <string name="shared_expense_form_add_none">Nessun contatto corrisponde.</string>
+    <string name="shared_expense_form_suggested">Suggeriti:</string>
+    <string name="shared_expense_form_remove">Togli %1$s</string>
+    <string name="shared_expense_form_no_contacts">Non hai ancora un portafoglio Contatto attivo: creane uno nella scheda Portafogli.</string>
+    <string name="shared_expense_form_category">Categoria della tua quota</string>
+    <string name="shared_expense_form_hint">Al salvataggio vengono create una spesa per la tua quota e un trasferimento a ogni contatto per la sua.</string>
+    <string name="shared_expense_form_hint_without_me">Al salvataggio viene creato un trasferimento a ogni contatto per la sua quota.</string>
+    <!-- Quote per importo e un portafoglio Contatto che ha pagato (issue #91, web #154). -->
+    <string name="shared_expense_form_payer">Pagata da</string>
+    <string name="shared_expense_form_split">Divisione</string>
+    <string name="shared_expense_form_split_equal">In parti uguali</string>
+    <string name="shared_expense_form_split_typed">Per importo</string>
+    <string name="shared_expense_form_people_hint_typed">Scrivi la quota di ogni persona aggiunta, e la tua se era anche per te.</string>
+    <string name="shared_expense_form_share">Quota di %1$s</string>
+    <string name="shared_expense_form_share_me">La tua quota</string>
+    <string name="shared_expense_form_shares_left">Da assegnare: %1$s</string>
+    <string name="shared_expense_form_my_share">La tua quota (€)</string>
+    <string name="shared_expense_form_hint_contact_paid">Al salvataggio viene creata una sola spesa per la tua quota sul portafoglio di %1$s.</string>
+</resources>

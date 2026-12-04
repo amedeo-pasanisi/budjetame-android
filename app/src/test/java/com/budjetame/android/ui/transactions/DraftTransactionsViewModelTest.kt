@@ -4,7 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.budjetame.android.MainDispatcherRule
 import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.CategoryApi
-import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.RecurringCostApi
@@ -63,6 +63,10 @@ import org.junit.Test
  */
 class DraftTransactionsViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -78,6 +82,10 @@ class DraftTransactionsViewModelTest {
     private var draftsStatus = 200
     private var discardStatus = 204
     private var approveWarning = false
+
+    /** A 422 body Approve / Discard answer instead of their rules, when set. */
+    private var approveRefusal: String? = null
+    private var discardRefusal: String? = null
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -104,8 +112,9 @@ class DraftTransactionsViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = ApiTransactionRepository(client.create(TransactionApi::class.java)),
             wallets = ApiWalletRepository(client.create(WalletApi::class.java)),
             categories = ApiCategoryRepository(client.create(CategoryApi::class.java)),
@@ -144,6 +153,7 @@ class DraftTransactionsViewModelTest {
                 approve(approvePath.find(path)!!.groupValues[1].toInt(), body)
             method == "DELETE" && draftPath.matches(path) -> {
                 if (discardStatus != 204) return jsonResponse(discardStatus, """{"detail":"boom"}""")
+                discardRefusal?.let { return jsonResponse(422, it) }
                 val id = draftPath.find(path)!!.groupValues[1].toInt()
                 if (draftStore.removeIf { it.id == id }) {
                     MockResponse().setResponseCode(204)
@@ -161,6 +171,7 @@ class DraftTransactionsViewModelTest {
     private fun approve(id: Int, body: String): MockResponse {
         val draft = draftStore.find { it.id == id }
             ?: return jsonResponse(403, """{"detail":"Draft transaction not found"}""")
+        approveRefusal?.let { return jsonResponse(422, it) }
         val fields = if (body.isBlank()) {
             draft
         } else {
@@ -287,7 +298,7 @@ class DraftTransactionsViewModelTest {
         }
 
         draftStore.add(draft(3))
-        DataVersion.bump()
+        dataVersion.bump()
 
         awaitState { state -> state.drafts.map { it.id } == listOf(3) }
     }
@@ -423,6 +434,41 @@ class DraftTransactionsViewModelTest {
     }
 
     @Test
+    fun `a coded refusal of Approve is said from the catalog in the form's banner`() = runBlocking {
+        walletStore.add(wallet(1, "Card"))
+        draftStore.add(draft(7))
+        approveRefusal = """{"detail":"This Draft is part of a bundle","code":"draft.in_bundle","params":{}}"""
+        createViewModel()
+        awaitState { it.drafts.isNotEmpty() }
+
+        viewModel.approveDraft(viewModel.uiState.value.drafts.single())
+
+        awaitState { it.modal != null }
+        assertEquals(
+            "This draft is part of a shared expense: approve or discard it whole.",
+            viewModel.uiState.value.modal?.error?.english(),
+        )
+    }
+
+    @Test
+    fun `a coded refusal of Discard is said from the catalog and the draft comes back`() = runBlocking {
+        walletStore.add(wallet(1, "Card"))
+        draftStore.add(draft(7))
+        discardRefusal = """{"detail":"A mirrored Draft cannot be discarded","code":"draft.no_discard","params":{}}"""
+        createViewModel()
+        awaitState { it.drafts.isNotEmpty() }
+
+        viewModel.discardDraft(viewModel.uiState.value.drafts.single())
+
+        awaitState { it.draftError != null }
+        assertEquals(
+            "A draft that came from another person cannot be discarded: ask them to correct or delete what they entered.",
+            viewModel.uiState.value.draftError?.english(),
+        )
+        assertEquals(listOf(7), viewModel.uiState.value.drafts.map { it.id })
+    }
+
+    @Test
     fun `a field error from the form's approve keeps the form open and the draft in place`() = runBlocking {
         walletStore.add(wallet(1, "Card"))
         walletStore.add(wallet(2, "Old card", frozen = true))
@@ -456,22 +502,10 @@ class DraftTransactionsViewModelTest {
         )
         createViewModel()
         awaitState { it.drafts.isNotEmpty() }
-        // The Drafts answering says nothing about the load's other fetches:
-        // they run concurrently and can reach the server later. Wait for the
-        // whole set (ledger, wallets, categories, both Recurring lists,
-        // Drafts) before counting, or a late one reads as a new request.
-        val loadPaths = listOf(
-            "/api/transactions",
-            "/api/wallets",
-            "/api/categories",
-            "/api/recurring-costs",
-            "/api/recurring-incomes",
-            "/api/draft-transactions",
-        )
-        withTimeout(5_000) {
-            while (loadPaths.any { callsTo("GET", it).isEmpty() }) delay(10)
-        }
-        val before = calls.size
+        // Only the Draft's own requests count: Approve, Discard, and a Drafts
+        // refetch a request would trigger. (Opening any form refreshes the
+        // Recurring lists, which says nothing about the Draft.)
+        val draftListsBefore = callsTo("GET", "/api/draft-transactions").size
 
         viewModel.editDraft(viewModel.uiState.value.drafts.single())
 
@@ -486,7 +520,9 @@ class DraftTransactionsViewModelTest {
         assertEquals("", modal.date)
         assertEquals(emptyMap<String, String>(), modal.fieldErrors)
         assertNull(modal.error)
-        assertEquals(before, calls.size)
+        assertTrue(callsTo("POST", "/api/draft-transactions/4/approve").isEmpty())
+        assertTrue(calls.none { it.path.startsWith("/api/draft-transactions") && it.method != "GET" })
+        assertEquals(draftListsBefore, callsTo("GET", "/api/draft-transactions").size)
 
         viewModel.onDateChange("2026-11-17")
         assertEquals("2026-11-17", viewModel.uiState.value.modal?.date)

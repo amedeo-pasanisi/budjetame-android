@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.budjetame.android.BuildConfig
 import com.budjetame.android.R
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.wallet.WalletGateway
@@ -103,6 +104,14 @@ fun WalletsScreen(
             onUnfreeze = viewModel::unfreezeFromModal,
             onClose = viewModel::closeModal,
             onDelete = viewModel::onDeleteTap,
+            contactLink = ContactLinkActions(
+                webOrigin = webOriginOf(BuildConfig.API_BASE_URL),
+                onNameChange = viewModel::onInviteNameChange,
+                onCreate = viewModel::onCreateInvitation,
+                onRevoke = viewModel::onRevokeInvitationTap,
+                onNewLink = viewModel::onNewInvitationTap,
+                onCut = viewModel::onCutLinkTap,
+            ),
         )
     }
 }
@@ -154,9 +163,12 @@ private fun WalletsList(
                 )
             }
             items(section.items, key = { it.id }) { wallet ->
+                val typeLabel = stringResource(walletTypeLabel(wallet.type))
                 WalletCard(
                     name = wallet.name,
-                    subtitle = stringResource(walletTypeLabel(wallet.type)),
+                    subtitle = linkedNameOf(wallet)
+                        ?.let { stringResource(R.string.wallets_linked_subtitle, typeLabel, it) }
+                        ?: typeLabel,
                     balance = wallet.balance,
                     onOpenLedger = { onLedgerJump(LedgerJump.Wallet(wallet.id)) },
                     actions = {
@@ -202,9 +214,12 @@ private fun FrozenSection(
         }
         if (expanded) {
             frozenWallets.forEach { wallet ->
+                val frozenLabel = stringResource(R.string.wallets_frozen_subtitle, stringResource(walletTypeLabel(wallet.type)))
                 WalletCard(
                     name = wallet.name,
-                    subtitle = stringResource(R.string.wallets_frozen_subtitle, stringResource(walletTypeLabel(wallet.type))),
+                    subtitle = linkedNameOf(wallet)
+                        ?.let { stringResource(R.string.wallets_linked_subtitle, frozenLabel, it) }
+                        ?: frozenLabel,
                     balance = wallet.balance,
                     onOpenLedger = { onOpenLedger(LedgerJump.Wallet(wallet.id)) },
                     actions = {

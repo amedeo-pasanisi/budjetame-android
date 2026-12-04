@@ -13,4 +13,9 @@
     <string name="field_error_interval">L\'intervallo deve essere almeno 1</string>
     <string name="field_error_start_date">Scegli una data di inizio</string>
     <string name="field_error_assistant_key">Inserisci la chiave dell\'Assistente.</string>
+    <!-- A Shared Expense's Field Errors (issues #90, #91). -->
+    <string name="field_error_shared_expense_too_small">L\'importo è troppo piccolo per dare un centesimo a ciascuno.</string>
+    <string name="field_error_shared_expense_contacts">Aggiungi almeno un contatto.</string>
+    <string name="field_error_shared_expense_share_invalid">Ogni quota deve essere un importo maggiore di zero.</string>
+    <string name="field_error_shared_expense_shares_sum">Le quote sommano %1$s, non %2$s.</string>
 </resources>

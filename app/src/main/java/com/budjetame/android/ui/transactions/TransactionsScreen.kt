@@ -408,6 +408,19 @@ fun TransactionsScreen(
             onOpenLocationPicker = viewModel::onOpenLocationPicker,
             onCloseLocationPicker = viewModel::onLocationPickerCancel,
             onOpenMapLink = { url -> openMapLink(context, url) },
+            sharedExpenseView = state.sharedExpenseView,
+            sharedExpenseActions = SharedExpenseActions(
+                onToggle = viewModel.sharedExpense::onToggle,
+                onIncludeMeChange = viewModel.sharedExpense::onIncludeMeChange,
+                onQueryChange = viewModel.sharedExpense::onQueryChange,
+                onAdd = viewModel.sharedExpense::onAdd,
+                onAddFirstMatch = viewModel.sharedExpense::onAddFirstMatch,
+                onRemove = viewModel.sharedExpense::onRemove,
+                onPayerChange = viewModel.sharedExpense::onPayerChange,
+                onTypedChange = viewModel.sharedExpense::onTypedChange,
+                onShareChange = viewModel.sharedExpense::onShareChange,
+                onOwnShareChange = viewModel.sharedExpense::onOwnShareChange,
+            ),
         )
     }
 
@@ -542,7 +555,7 @@ private fun Ledger(
                 stickyHeader(key = "drafts") {
                     Surface(color = MaterialTheme.colorScheme.background) {
                         DraftTransactionsBlock(
-                            drafts = state.drafts,
+                            items = state.draftItems,
                             wallets = state.wallets,
                             categories = state.categories,
                             error = state.draftError?.resolve(),
@@ -550,6 +563,12 @@ private fun Ledger(
                             onEdit = viewModel::editDraft,
                             onDiscard = viewModel::discardDraft,
                             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            bundleActions = BundleCardActions(
+                                onWalletChange = viewModel.bundles::onWalletChange,
+                                onCategoryChange = viewModel.bundles::onCategoryChange,
+                                onApprove = viewModel.bundles::approve,
+                                onDiscard = viewModel.bundles::discard,
+                            ),
                         )
                     }
                 }
@@ -1279,6 +1298,31 @@ private fun TransactionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // The one fact of the other person's ledger I may see
+                // (issue #93, web #156): their side pending or Approved,
+                // or that this is my Approved mirror of theirs.
+                mirrorSideLine(transaction)?.let { line ->
+                    Text(
+                        text = line.resolve(),
+                        fontSize = 12.sp,
+                        color = MIRROR_INDIGO,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("tx-mirror-${transaction.id}"),
+                    )
+                }
+                // On either half, a correction of mine the other person has
+                // not Approved yet (issue #95, web #158).
+                mirrorChangePendingLine(transaction)?.let { line ->
+                    Text(
+                        text = line.resolve(),
+                        fontSize = 12.sp,
+                        color = MIRROR_AMBER,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("tx-change-pending-${transaction.id}"),
+                    )
+                }
             }
             Text(
                 text = signedAmount(transaction, locale),

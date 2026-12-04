@@ -40,6 +40,7 @@
     <string name="settings_restore_choose_file">Choose file…</string>
     <string name="settings_restore_title">Restore from backup</string>
     <string name="settings_restore_confirm_text">This will replace all your current Transactions, Wallets, Categories, and Recurring definitions with the backup file\'s contents. This cannot be undone.</string>
+    <string name="settings_restore_links_text">A backup carries no Contact link: every link of yours is cut, and linking again takes a new invitation.</string>
     <string name="settings_restore_confirm_lost">Everything entered after this backup was made will be lost.</string>
     <string name="settings_restore_export_first">Export current state first</string>
     <string name="settings_restore_continue">Continue</string>

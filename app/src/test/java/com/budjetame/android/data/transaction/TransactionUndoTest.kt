@@ -28,7 +28,9 @@ import org.junit.Test
  * body so the server restores that same Occurrence (ticket #61); a
  * success bumps the data version — every screen, the Recurring ones
  * included, revalidates on it (ADR-0002) — and the pin-taken 422 bumps
- * nothing.
+ * nothing. A half of a mirrored pair sends back its `mirror_key`, so the
+ * pair (or the pending Draft) comes back (issue #95, web #158) — and never
+ * its `mirror_role` / `mirror_state`, which the request forbids.
  */
 class TransactionUndoTest {
 
@@ -64,6 +66,9 @@ class TransactionUndoTest {
         place_id = "ChIJ123",
         warning = true,
         created_at = "2026-08-03T10:00:00Z",
+        mirror_role = "origin",
+        mirror_state = "change_pending",
+        mirror_key = "0f3c9a7e5b1d4c2a8e6f0b9d7c5a3e1f",
     )
 
     private val rowJson = """
@@ -99,11 +104,39 @@ class TransactionUndoTest {
                 "longitude" to JsonPrimitive("9.19"),
                 "place_name" to JsonPrimitive("Palestra"),
                 "place_id" to JsonPrimitive("ChIJ123"),
+                "mirror_key" to JsonPrimitive("0f3c9a7e5b1d4c2a8e6f0b9d7c5a3e1f"),
             ),
         )
         assertEquals(expected, body)
         assertEquals(42, restored.id)
         assertEquals("2026-08-03", restored.date)
+    }
+
+    @Test
+    fun `a Share's Transfer comes back a Share`() = runBlocking {
+        // A Shared Expense (issue #90) writes its Transfers with is_share;
+        // undoing a deleted one sends it back so the Share stays a Share.
+        server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
+        val share = TransactionDto(
+            id = 8,
+            type = TransactionType.TRANSFER,
+            amount = "3.33",
+            date = "2026-12-04",
+            source_wallet_id = 1,
+            destination_wallet_id = 11,
+            description = "Dinner",
+            is_share = true,
+            created_at = "2026-12-04T10:00:00Z",
+        )
+
+        repository.undoTransaction(share)
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(JsonPrimitive(true), body["is_share"])
+        assertEquals(
+            setOf("id", "type", "amount", "date", "source_wallet_id", "destination_wallet_id", "description", "is_share"),
+            body.keys,
+        )
     }
 
     @Test

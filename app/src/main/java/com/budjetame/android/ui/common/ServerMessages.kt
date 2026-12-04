@@ -36,10 +36,13 @@ fun serverMessage(detail: String): UiText {
     return UiText.Raw(detail)
 }
 
-/** This failure's message for the user: the server's `detail` through the
- * catalogue when it sent one, else [fallback]. */
-fun Throwable.serverMessageOr(fallback: UiText): UiText =
-    (this as? ApiException)?.detail?.let(::serverMessage) ?: fallback
+/** This failure's message for the user: its rule from the catalog when the
+ * server named one by code ([ApiException.ruleMessage]), else the server's
+ * `detail` through the catalogue when it sent one, else [fallback]. */
+fun Throwable.serverMessageOr(fallback: UiText): UiText {
+    val error = this as? ApiException ?: return fallback
+    return error.ruleMessage() ?: error.detail?.let(::serverMessage) ?: fallback
+}
 
 /**
  * The message for an API failure by status (ported from the web
@@ -61,9 +64,11 @@ fun apiErrorMessage(
     else -> fallback
 }
 
-/** [apiErrorMessage] for [error]: its status, and its `detail` for a 422. */
+/** [apiErrorMessage] for [error]: its rule when the server named one by
+ * code ([ApiException.ruleMessage], web #152), else by its status, and its
+ * `detail` for a 422. */
 fun apiErrorMessage(error: ApiException, conflictMessage: UiText, fallback: UiText): UiText =
-    apiErrorMessage(error.status, conflictMessage, fallback, error.detail)
+    error.ruleMessage() ?: apiErrorMessage(error.status, conflictMessage, fallback, error.detail)
 
 private const val JOIN_SEPARATOR = "; "
 

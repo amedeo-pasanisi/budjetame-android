@@ -250,6 +250,48 @@ class ServerMessagesTest {
     }
 
     @Test
+    fun `a coded failure reads its rule from the catalog wherever a detail was read`() {
+        // The Undo snackbar and the other serverMessageOr callers (web #152).
+        val fallback = UiText.of(R.string.undo_error)
+        val coded = ApiException(422, "Transaction id already exists", message = "x", code = "transaction.id_taken")
+        assertEquals("This transaction is already back.", coded.serverMessageOr(fallback).english())
+    }
+
+    @Test
+    fun `every rule code the web catalog says has an English and an Italian sentence`() {
+        // The codes of web v1.15.0 (backend app/services, frontend catalogs.ts `rule.*`).
+        val codes = listOf(
+            "draft.no_discard", "draft.fixed_by_mirror", "draft.is_change", "draft.not_a_change",
+            "draft.bundle_incomplete", "draft.in_bundle", "draft.type_required", "draft.amount_required",
+            "draft.date_required", "paying_wallet.missing", "paying_wallet.contact",
+            "shared_expense.no_contacts", "shared_expense.not_a_contact", "shared_expense.amount_too_small",
+            "shared_expense.shares_sum", "shared_expense.payer_not_contact", "wallet.frozen",
+            "transaction.category_type", "transaction.type", "transaction.transfer_wallets",
+            "transaction.same_wallets", "transaction.transfer_fields", "transaction.transfer_category",
+            "transaction.wallet_required", "transaction.wallets_transfer_only", "transaction.income_on_contact",
+            "transaction.cost_link_expense_only", "transaction.income_link_income_only",
+            "transaction.cost_link_destination", "transaction.income_link_source",
+            "transaction.contact_to_contact_link", "transaction.frozen_recurring_cost",
+            "transaction.frozen_recurring_income", "transaction.occurrence_paid", "transaction.opening_balance",
+            "transaction.coordinates", "transaction.share_transfer_only", "transaction.id_taken",
+            "invitation.own", "invitation.already_linked", "contact_link.not_contact",
+            "contact_link.wallet_frozen", "contact_link.wallet_linked",
+        )
+        for (code in codes) {
+            val text = ruleMessage(code, mapOf("sum" to "1.00", "amount" to "2.00"))
+            assertTrue("$code has no sentence", text is UiText.Res)
+            text!!.english()
+        }
+        assertEquals(
+            "A frozen recurring income cannot be received by a new transaction.",
+            ruleMessage("transaction.frozen_recurring_income", emptyMap())?.english(),
+        )
+        assertEquals(null, ruleMessage("no.such_rule", emptyMap()))
+        // A sentence missing one of its params is not said: the detail is.
+        assertEquals(null, ruleMessage("shared_expense.shares_sum", mapOf("sum" to "1.00")))
+    }
+
+    @Test
     fun `apiErrorMessage maps the contract statuses`() {
         val conflict = UiText.of(R.string.errors_wallets_conflict)
         val fallback = UiText.of(R.string.errors_wallets_create)
@@ -276,6 +318,7 @@ class ServerMessagesTest {
     fun `every translatable message of this ticket has an Italian translation`() {
         val files = listOf(
             "strings_errors.xml",
+            "strings_rules.xml",
             "strings_field_errors.xml",
             "strings_undo.xml",
             "strings_assistant.xml",

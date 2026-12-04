@@ -23,7 +23,7 @@ The app's UI language follows the Account's **Locale** (#59), not the device lan
   | `strings_dashboard` | `dashboard_` |
   | `strings_transactions` | `transactions_`, `drafts_` |
   | `strings_transaction_form` | `transaction_form_` |
-  | `strings_wallets` | `wallets_`, `wallet_form_` |
+  | `strings_wallets` | `wallets_`, `wallet_form_`, `contact_link_` (the Contact Wallet's link to another Account, #92) |
   | `strings_recurring` (#63) | `recurring_`, `recurring_costs_`, `recurring_incomes_` |
   | `strings_categories` (#63) | `categories_`, `category_form_` |
   | `strings_imports` (#63) | `imports_` (the row editor reuses `transaction_form_` for the fields it shares) |
@@ -34,6 +34,8 @@ The app's UI language follows the Account's **Locale** (#59), not the device lan
   | `strings_errors` (#71) | `errors_<area>_`: the error lines the ViewModels build (plus the few several screens share: `errors_check_fields`, `errors_read_file`); `errors_server_`: the server error catalogue |
   | `strings_field_errors` (#71) | `field_error_`: the validators' Field Errors, one key per message, shared by every form |
   | `strings_undo` (#71) | `undo_` |
+  | `strings_rules` (#89) | `rule_`: the server's rule codes, one key per code |
+  | `strings_shared_expense` (#90) | `shared_expense_form_`: the Shared Expense part of the Transaction form |
   | `strings` | `app_name`, `record_label` (system-drawn, see below) |
 
   `strings_common` holds only the shared verbs: Cancel, Save, Saving…, Close, Delete, Deleting…, Edit, Retry and Loading…. A ticket that needs a new shared word adds it to its own area file.

@@ -16,4 +16,9 @@
     <string name="field_error_interval">The interval must be at least 1</string>
     <string name="field_error_start_date">Choose a start date</string>
     <string name="field_error_assistant_key">Enter the Assistant Key.</string>
+    <!-- A Shared Expense's Field Errors (issues #90, #91). -->
+    <string name="field_error_shared_expense_too_small">The amount is too small to give everyone a cent.</string>
+    <string name="field_error_shared_expense_contacts">Add at least one contact.</string>
+    <string name="field_error_shared_expense_share_invalid">Each share must be an amount above zero.</string>
+    <string name="field_error_shared_expense_shares_sum">The shares add up to %1$s, not %2$s.</string>
 </resources>
