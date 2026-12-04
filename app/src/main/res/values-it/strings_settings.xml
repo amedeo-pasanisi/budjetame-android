@@ -37,6 +37,7 @@
     <string name="settings_restore_choose_file">Scegli file…</string>
     <string name="settings_restore_title">Ripristino da backup</string>
     <string name="settings_restore_confirm_text">Questo sostituirà tutte le tue Transazioni, Portafogli, Categorie e definizioni Ricorrenti con il contenuto del file di backup. Questa operazione non può essere annullata.</string>
+    <string name="settings_restore_links_text">Un backup non contiene collegamenti contatto: ogni tuo collegamento viene interrotto, e per ricollegarvi serve un nuovo invito.</string>
     <string name="settings_restore_confirm_lost">Tutto ciò che è stato inserito dopo la creazione di questo backup andrà perso.</string>
     <string name="settings_restore_export_first">Prima esporta lo stato attuale</string>
     <string name="settings_restore_continue">Continua</string>
