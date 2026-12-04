@@ -11,6 +11,8 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+## [v1.15.0] — 2026-12-04
+
 ### Added
 
 - **Drafts** — what the other person of a Contact link records on their linked Contact Wallet reaches you as a mirrored draft, pinned above the ledger with the Assistant's, as on the web app. It says who recorded it ("Chicca recorded this with you") and has Approve and Edit but no Discard ("No Discard. Wrong? Talk to Chicca: only they can correct or delete it."), so the Discard the server refused is gone. Its form keeps the type, amount, date and your Contact Wallet for them locked and asks only for the Wallet of your own, its Edit hinting "Choose which of your wallets this moves, then save."; a refused one-tap Approve opens that form with the rule in words, or "Choose which of your wallets this moves, then save.". Your own Transactions on a linked Contact Wallet say "Their side: pending" or "Their side: approved", in the ledger row and in the form, and your Approved half reads "Mirror of their transaction". A mirrored draft counts toward no Balance, Budget or dashboard figure and is in no Export. Mirrored drafts arrive even when the link was made on the web (#93, web #156).
@@ -398,3 +400,4 @@ build. Release builds talk to the production backend at budjetame.de.
 [v1.0.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.0.0
 [v1.13.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.13.0
 [v1.14.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.14.0
+[v1.15.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.15.0
