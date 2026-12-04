@@ -39,4 +39,6 @@
     <string name="transaction_form_location_remove">Rimuovi</string>
     <string name="transaction_form_delete">Elimina transazione</string>
     <string name="transaction_form_delete_description">Questo rimuove definitivamente la transazione e aggiorna il saldo del portafoglio.</string>
+    <!-- The "Split with others" switch (issue #90, web #153). -->
+    <string name="transaction_form_split">Dividi con altri</string>
 </resources>

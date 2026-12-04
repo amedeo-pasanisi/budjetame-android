@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- "Split with others" on a new Expense (issue #90, web #153): the switch,
-     the Shared Expense part of the Transaction form, its Field Errors and its
-     Save failure. Wording from the web's txForm.split / sharedExpenseForm.*. -->
+<!-- "Split with others" on a new Expense (issue #90, web #153): the Shared
+     Expense part of the Transaction form. The switch's label lives in
+     strings_transaction_form, the Field Errors in strings_field_errors and
+     the Save failure in strings_errors (ADR-0010). Wording from the web's
+     txForm.split / sharedExpenseForm.*. -->
 <resources>
-    <string name="transaction_form_split">Split with others</string>
     <string name="shared_expense_form_wallet">Paid with</string>
     <string name="shared_expense_form_people">For</string>
     <string name="shared_expense_form_people_hint">Split equally between you and the people you add. Untick yourself for something you paid entirely for others.</string>
@@ -18,9 +19,6 @@
     <string name="shared_expense_form_category">Category of your share</string>
     <string name="shared_expense_form_hint">Save writes an expense for your share and a transfer to each contact for theirs.</string>
     <string name="shared_expense_form_hint_without_me">Save writes a transfer to each contact for their share.</string>
-    <string name="field_error_shared_expense_too_small">The amount is too small to give everyone a cent.</string>
-    <string name="field_error_shared_expense_contacts">Add at least one contact.</string>
-    <string name="errors_shared_expense_save">Could not save the shared expense.</string>
     <!-- Typed Shares and a Contact Wallet that paid (issue #91, web #154). -->
     <string name="shared_expense_form_payer">Paid by</string>
     <string name="shared_expense_form_split">Split</string>
@@ -32,6 +30,4 @@
     <string name="shared_expense_form_shares_left">Left to assign: %1$s</string>
     <string name="shared_expense_form_my_share">Your share (€)</string>
     <string name="shared_expense_form_hint_contact_paid">Save writes one expense of your share on %1$s\'s wallet.</string>
-    <string name="field_error_shared_expense_share_invalid">Each share must be an amount above zero.</string>
-    <string name="field_error_shared_expense_shares_sum">The shares add up to %1$s, not %2$s.</string>
 </resources>

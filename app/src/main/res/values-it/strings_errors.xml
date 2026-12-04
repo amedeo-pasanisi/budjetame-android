@@ -211,4 +211,6 @@
     <string name="errors_server_assistant_models_key_required">%1$s elenca i suoi modelli solo con una chiave: inserisci prima la chiave dell\'Assistente</string>
     <string name="errors_server_assistant_no_adapter">Il provider %1$s non è ancora supportato</string>
     <string name="errors_server_assistant_provider_error">Errore del provider dell\'Assistente: %1$s</string>
+    <!-- A Shared Expense's Save failure (issue #90). -->
+    <string name="errors_shared_expense_save">Impossibile salvare la spesa condivisa.</string>
 </resources>

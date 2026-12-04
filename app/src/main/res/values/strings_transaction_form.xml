@@ -41,4 +41,6 @@
     <string name="transaction_form_location_remove">Remove</string>
     <string name="transaction_form_delete">Delete transaction</string>
     <string name="transaction_form_delete_description">This permanently removes the transaction and updates the wallet balance.</string>
+    <!-- The "Split with others" switch (issue #90, web #153). -->
+    <string name="transaction_form_split">Split with others</string>
 </resources>
