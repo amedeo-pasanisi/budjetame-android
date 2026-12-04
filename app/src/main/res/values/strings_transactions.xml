@@ -67,6 +67,10 @@
     <string name="transactions_mirror_pending">Their side: pending</string>
     <string name="transactions_mirror_approved">Their side: approved</string>
     <string name="transactions_mirror_twin">Mirror of their transaction</string>
+    <!-- Mirror edits, deletions and Undo (issue #95, web #158) -->
+    <string name="drafts_change_replacement">%1$s corrected this transaction: Approve gives yours what they changed, and keeps the rest.</string>
+    <string name="drafts_change_removal">%1$s deleted this transaction: Approve removes yours.</string>
+    <string name="transactions_mirror_change_pending">Your change: pending on their side</string>
     <!-- Built by the ViewModel (issue #71). -->
     <string name="transactions_empty">Nothing here yet.</string>
     <string name="transactions_empty_search">No transactions match your search.</string>

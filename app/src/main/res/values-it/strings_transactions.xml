@@ -60,6 +60,10 @@
     <string name="transactions_mirror_pending">Dall\'altra parte: in attesa</string>
     <string name="transactions_mirror_approved">Dall\'altra parte: approvata</string>
     <string name="transactions_mirror_twin">Specchio di una sua transazione</string>
+    <!-- Mirror edits, deletions and Undo (issue #95, web #158) -->
+    <string name="drafts_change_replacement">%1$s ha corretto questa transazione: Approva dà alla tua ciò che ha cambiato, e lascia il resto com\'è.</string>
+    <string name="drafts_change_removal">%1$s ha eliminato questa transazione: Approva elimina la tua.</string>
+    <string name="transactions_mirror_change_pending">La tua modifica: in attesa dall\'altra parte</string>
     <string name="transactions_empty">Ancora nessuna transazione.</string>
     <string name="transactions_empty_search">Nessuna transazione corrisponde alla ricerca.</string>
     <string name="transactions_empty_filters">Nessuna transazione corrisponde a questi filtri.</string>

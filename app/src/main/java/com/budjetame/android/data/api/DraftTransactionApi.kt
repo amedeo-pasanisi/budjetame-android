@@ -63,6 +63,12 @@ interface DraftTransactionApi {
     suspend fun approveEdited(@Path("id") id: Int, @Body body: TransactionCreateRequest): TransactionDto
 
     /** Discard: 204; nothing is created, and there is no Undo. */
+    /** Approve a correction or a removal of a mirrored pair as it stands
+     * (issue #95, web #158): no body; answers `[changed]` for a
+     * replacement, `[]` after a removal. */
+    @POST("draft-transactions/{id}/approve-change")
+    suspend fun approveChange(@Path("id") id: Int): List<TransactionDto>
+
     @DELETE("draft-transactions/{id}")
     suspend fun discard(@Path("id") id: Int)
 }
