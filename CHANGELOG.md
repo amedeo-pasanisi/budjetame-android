@@ -11,6 +11,10 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **Live updates** — what another Account does now shows up in the open app without a manual refresh, as on the web app: a mirrored Draft Transaction that arrives, changes or goes, a Contact link made or cut, a side turning Approved. While you are signed in and the app is in the foreground it keeps one quiet connection to the server, which only says "something changed"; every open screen then re-reads its own data, the same way it does after one of your own writes. A dropped connection comes back on its own (retrying after 1 s, then up to every 30 s) and re-reads once; going to the background closes it, and coming back reopens it and re-reads once. There are no notifications and nothing runs in the background. Your own other devices are not signalled (#96, web #159).
+
 ## [v1.14.0] — 2026-12-03
 
 ### Added

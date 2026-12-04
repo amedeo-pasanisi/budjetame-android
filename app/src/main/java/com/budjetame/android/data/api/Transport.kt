@@ -172,9 +172,18 @@ class ApiClient(baseUrl: String, tokenProvider: () -> String?) {
 
     fun <T> create(service: Class<T>): T = retrofit.create(service)
 
+    /** The client for the live signal's stream (ADR-0012): the same bearer
+     * header and connection pool, but a read timeout that outlasts the
+     * server's 20 s keep-alive, so an idle stream is never cut while a
+     * silently dead one is still noticed. */
+    fun streamingClient(): OkHttpClient = httpClient.newBuilder()
+        .readTimeout(STREAM_READ_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     companion object {
         private const val ASSISTANT_TURNS_PATH = "/assistant/turns"
         private const val ASSISTANT_TURN_READ_SECONDS = 90
+        private const val STREAM_READ_SECONDS = 60L
 
         private val WRITE_EXEMPT_PATHS = setOf(
             "/api/import/preview",

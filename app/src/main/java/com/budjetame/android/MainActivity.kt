@@ -33,6 +33,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // The live signal (ADR-0012) is open only while the app is in the
+    // foreground. A rotation stops and restarts the Activity; it is not a
+    // trip to the background, so it leaves the stream alone.
+    override fun onStart() {
+        super.onStart()
+        (application as BudjetameApplication).container.liveSignal.setForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            (application as BudjetameApplication).container.liveSignal.setForeground(false)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.wantsTransactions()) showTransactions = true
