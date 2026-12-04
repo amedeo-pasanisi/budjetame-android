@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Split with others" on a new Expense (issue #90, web #153): the switch,
+     the Shared Expense part of the Transaction form, its Field Errors and its
+     Save failure. Wording from the web's txForm.split / sharedExpenseForm.*. -->
+<resources>
+    <string name="transaction_form_split">Split with others</string>
+    <string name="shared_expense_form_wallet">Paid with</string>
+    <string name="shared_expense_form_people">For</string>
+    <string name="shared_expense_form_people_hint">Split equally between you and the people you add. Untick yourself for something you paid entirely for others.</string>
+    <string name="shared_expense_form_me">Me</string>
+    <string name="shared_expense_form_add">Add someone…</string>
+    <string name="shared_expense_form_add_label">Add someone</string>
+    <string name="shared_expense_form_add_person">Add %1$s</string>
+    <string name="shared_expense_form_add_none">No contact matches.</string>
+    <string name="shared_expense_form_suggested">Suggested:</string>
+    <string name="shared_expense_form_remove">Remove %1$s</string>
+    <string name="shared_expense_form_no_contacts">You have no active Contact wallet yet: create one in the Wallets tab.</string>
+    <string name="shared_expense_form_category">Category of your share</string>
+    <string name="shared_expense_form_hint">Save writes an expense for your share and a transfer to each contact for theirs.</string>
+    <string name="shared_expense_form_hint_without_me">Save writes a transfer to each contact for their share.</string>
+    <string name="field_error_shared_expense_too_small">The amount is too small to give everyone a cent.</string>
+    <string name="field_error_shared_expense_contacts">Add at least one contact.</string>
+    <string name="errors_shared_expense_save">Could not save the shared expense.</string>
+</resources>

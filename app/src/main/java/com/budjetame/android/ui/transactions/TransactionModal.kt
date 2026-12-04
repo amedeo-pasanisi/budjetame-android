@@ -146,6 +146,10 @@ fun TransactionModal(
     ) -> Unit = { position, onPick, onCancel ->
         MapPickerDialog(position = position, onPick = onPick, onCancel = onCancel)
     },
+    /** The split part of the form while "Split with others" is on (issue
+     * #90), null while it is off. */
+    splitView: SplitView? = null,
+    splitActions: SplitActions = SplitActions(),
 ) {
     val editing = modal.isEditing
     AlertDialog(
@@ -178,6 +182,8 @@ fun TransactionModal(
                 onOpenLocationPicker = onOpenLocationPicker,
                 onOpenMapLink = onOpenMapLink,
                 onDelete = onDelete,
+                splitView = splitView,
+                splitActions = splitActions,
             )
         },
         confirmButton = localized {
@@ -233,8 +239,13 @@ internal fun TransactionForm(
     onUseMyLocation: () -> Unit = {},
     onOpenLocationPicker: () -> Unit = {},
     onOpenMapLink: (String) -> Unit = {},
+    splitView: SplitView? = null,
+    splitActions: SplitActions = SplitActions(),
 ) {
     val editing = modal.isEditing
+    // "Split with others" (issue #90): while on, the Shared Expense fields
+    // replace the Expense's own below the amount and date.
+    val split = splitView?.takeIf { modal.split != null }
 
     // The recurring-link pickers' qualification (web issue #99 / ADR-0027):
     // a Transfer shows the Recurring Cost select only while the chosen pair
@@ -278,6 +289,15 @@ internal fun TransactionForm(
             )
         }
 
+        if (modal.splitOffered) {
+            SplitSwitch(
+                on = modal.split != null,
+                enabled = !modal.busy,
+                onToggle = splitActions.onToggle,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(top = 12.dp),
@@ -306,106 +326,113 @@ internal fun TransactionForm(
             )
         }
 
-        if (modal.isTransfer) {
-            TransferWalletFields(
-                wallets = activeWallets(wallets),
-                sourceWalletId = modal.sourceWalletId,
-                destinationWalletId = modal.destinationWalletId,
-                sourceError = modal.fieldErrors[TransactionFields.SOURCE],
-                destinationError = modal.fieldErrors[TransactionFields.DESTINATION],
-                sourceEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.SOURCE),
-                destinationEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.DESTINATION),
-                onSourceChange = onSourceWalletChange,
-                onDestinationChange = onDestinationWalletChange,
+        if (split != null) {
+            DescriptionField(modal.description, onDescriptionChange)
+            SharedExpenseFields(
+                modal = modal,
+                split = split,
+                wallets = wallets,
+                categories = categories,
+                actions = splitActions,
+                onWalletChange = onWalletChange,
+                onCategoryChange = onCategoryChange,
                 onAddWallet = onAddWallet,
-                modifier = Modifier.padding(top = 12.dp),
+                onAddCategory = onAddCategory,
             )
         } else {
-            SingleWalletField(
-                wallets = if (modal.type == TransactionType.EXPENSE) {
-                    activeWallets(wallets)
-                } else {
-                    spendableWallets(wallets)
-                },
-                type = modal.type,
-                value = modal.walletId?.let { id -> wallets.find { it.id == id } },
-                error = modal.fieldErrors[TransactionFields.WALLET],
-                enabled = !editing && !fixed,
-                onChange = onWalletChange,
-                onAdd = { onAddWallet(WalletFieldTarget.WALLET) },
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        }
+            if (modal.isTransfer) {
+                TransferWalletFields(
+                    wallets = activeWallets(wallets),
+                    sourceWalletId = modal.sourceWalletId,
+                    destinationWalletId = modal.destinationWalletId,
+                    sourceError = modal.fieldErrors[TransactionFields.SOURCE],
+                    destinationError = modal.fieldErrors[TransactionFields.DESTINATION],
+                    sourceEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.SOURCE),
+                    destinationEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.DESTINATION),
+                    onSourceChange = onSourceWalletChange,
+                    onDestinationChange = onDestinationWalletChange,
+                    onAddWallet = onAddWallet,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            } else {
+                SingleWalletField(
+                    wallets = if (modal.type == TransactionType.EXPENSE) {
+                        activeWallets(wallets)
+                    } else {
+                        spendableWallets(wallets)
+                    },
+                    type = modal.type,
+                    value = modal.walletId?.let { id -> wallets.find { it.id == id } },
+                    error = modal.fieldErrors[TransactionFields.WALLET],
+                    enabled = !editing && !fixed,
+                    onChange = onWalletChange,
+                    onAdd = { onAddWallet(WalletFieldTarget.WALLET) },
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
 
-        BalancePreview(modal = modal, wallets = wallets)
+            BalancePreview(modal = modal, wallets = wallets)
 
-        if (modal.isTransfer) {
-            Text(
-                text = stringResource(R.string.transaction_form_transfer_no_category),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        } else {
-            CategoryField(
-                categories = matchingCategories(categories, modal.type),
-                value = modal.categoryId,
-                onChange = onCategoryChange,
-                onAdd = onAddCategory,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        }
+            if (modal.isTransfer) {
+                Text(
+                    text = stringResource(R.string.transaction_form_transfer_no_category),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            } else {
+                CategoryField(
+                    categories = matchingCategories(categories, modal.type),
+                    value = modal.categoryId,
+                    onChange = onCategoryChange,
+                    onAdd = onAddCategory,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
 
-        if (modal.type == TransactionType.EXPENSE || transferQualifiesForCost) {
-            RecurringCostField(
-                costs = recurringCosts,
-                value = modal.recurringCostId,
-                occurrenceDate = payingOccurrenceDate(
-                    storedLinkId = modal.editing?.recurring_cost_id,
-                    storedPin = modal.editing?.occurrence_date,
-                    pickedId = modal.recurringCostId,
+            if (modal.type == TransactionType.EXPENSE || transferQualifiesForCost) {
+                RecurringCostField(
                     costs = recurringCosts,
-                ),
-                onChange = onRecurringCostChange,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        } else if (modal.type == TransactionType.INCOME || transferQualifiesForIncome) {
-            RecurringIncomeField(
-                incomes = recurringIncomes,
-                value = modal.recurringIncomeId,
-                occurrenceDate = payingIncomeOccurrenceDate(
-                    storedLinkId = modal.editing?.recurring_income_id,
-                    storedPin = modal.editing?.occurrence_date,
-                    pickedId = modal.recurringIncomeId,
+                    value = modal.recurringCostId,
+                    occurrenceDate = payingOccurrenceDate(
+                        storedLinkId = modal.editing?.recurring_cost_id,
+                        storedPin = modal.editing?.occurrence_date,
+                        pickedId = modal.recurringCostId,
+                        costs = recurringCosts,
+                    ),
+                    onChange = onRecurringCostChange,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            } else if (modal.type == TransactionType.INCOME || transferQualifiesForIncome) {
+                RecurringIncomeField(
                     incomes = recurringIncomes,
-                ),
-                onChange = onRecurringIncomeChange,
+                    value = modal.recurringIncomeId,
+                    occurrenceDate = payingIncomeOccurrenceDate(
+                        storedLinkId = modal.editing?.recurring_income_id,
+                        storedPin = modal.editing?.occurrence_date,
+                        pickedId = modal.recurringIncomeId,
+                        incomes = recurringIncomes,
+                    ),
+                    onChange = onRecurringIncomeChange,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+
+            DescriptionField(modal.description, onDescriptionChange)
+
+            LocationSection(
+                location = modal.location,
+                place = modal.place,
+                locating = modal.locating,
+                gpsError = modal.gpsError?.resolve(),
+                showingPicker = modal.showingPicker,
+                onRemove = onRemoveLocation,
+                onUseMyLocation = onUseMyLocation,
+                onOpenPicker = onOpenLocationPicker,
+                onOpenMapLink = onOpenMapLink,
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
-
-        OutlinedTextField(
-            value = modal.description,
-            onValueChange = onDescriptionChange,
-            label = { Text(stringResource(R.string.transaction_form_description)) },
-            placeholder = { Text(stringResource(R.string.transaction_form_description_placeholder)) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-        )
-
-        LocationSection(
-            location = modal.location,
-            place = modal.place,
-            locating = modal.locating,
-            gpsError = modal.gpsError?.resolve(),
-            showingPicker = modal.showingPicker,
-            onRemove = onRemoveLocation,
-            onUseMyLocation = onUseMyLocation,
-            onOpenPicker = onOpenLocationPicker,
-            onOpenMapLink = onOpenMapLink,
-            modifier = Modifier.padding(top = 12.dp),
-        )
 
         modal.error?.let { error ->
             Text(
@@ -420,6 +447,19 @@ internal fun TransactionForm(
             DeleteSection(modal = modal, onDelete = onDelete)
         }
     }
+}
+
+@Composable
+private fun DescriptionField(value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(stringResource(R.string.transaction_form_description)) },
+        placeholder = { Text(stringResource(R.string.transaction_form_description_placeholder)) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
+    )
 }
 
 /**
@@ -610,7 +650,7 @@ private fun TransferWalletFields(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WalletSelectField(
+internal fun WalletSelectField(
     label: String,
     wallets: List<WalletDto>,
     value: Int?,
@@ -677,15 +717,17 @@ private fun WalletSelectField(
  * like the web app's. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CategoryField(
+internal fun CategoryField(
     categories: List<CategoryDto>,
     value: Int?,
     onChange: (Int?) -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
+    label: String = stringResource(R.string.transaction_form_category),
+    noneLabel: String = stringResource(R.string.transaction_form_none),
 ) {
     // Resolved here: the menu is its own window (ADR-0010).
-    val none = stringResource(R.string.transaction_form_none)
+    val none = noneLabel
     val newCategory = stringResource(R.string.transaction_form_new_category)
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
@@ -699,7 +741,7 @@ private fun CategoryField(
             onValueChange = {},
             readOnly = true,
             singleLine = true,
-            label = { Text(stringResource(R.string.transaction_form_category)) },
+            label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
@@ -892,7 +934,7 @@ private fun RecurringIncomeField(
 }
 
 @Composable
-private fun BalancePreview(
+internal fun BalancePreview(
     modal: TransactionsViewModel.ModalState,
     wallets: List<WalletDto>,
 ) {

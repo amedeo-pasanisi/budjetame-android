@@ -408,6 +408,15 @@ fun TransactionsScreen(
             onOpenLocationPicker = viewModel::onOpenLocationPicker,
             onCloseLocationPicker = viewModel::onLocationPickerCancel,
             onOpenMapLink = { url -> openMapLink(context, url) },
+            splitView = state.splitView,
+            splitActions = SplitActions(
+                onToggle = viewModel::onSplitToggle,
+                onIncludeMeChange = viewModel::onSplitIncludeMeChange,
+                onQueryChange = viewModel::onSplitQueryChange,
+                onAdd = viewModel::onSplitAdd,
+                onAddFirstMatch = viewModel::onSplitAddFirstMatch,
+                onRemove = viewModel::onSplitRemove,
+            ),
         )
     }
 
