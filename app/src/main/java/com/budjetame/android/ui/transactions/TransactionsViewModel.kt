@@ -33,6 +33,7 @@ import com.budjetame.android.data.transaction.CategoryFilter
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.LatLng
 import com.budjetame.android.data.transaction.Place
+import com.budjetame.android.data.transaction.SharedExpenseDraft
 import com.budjetame.android.data.transaction.TransactionDraft
 import com.budjetame.android.data.transaction.TransactionFilters
 import com.budjetame.android.data.transaction.TransactionGateway
@@ -195,6 +196,13 @@ class TransactionsViewModel(
          * (ADR-0013), null = closed. */
         val categoryCreate: CategoryCreateState? = null,
     ) {
+        /** The split part of the form while "Split with others" is on
+         * (issue #90): the paying Wallets, the people with their Shares,
+         * the suggestions — read from the ledger rows held here — and the
+         * search matches. Null while the switch is off or the form closed. */
+        val splitView: SplitView?
+            get() = modal?.let { form -> form.split?.let { splitView(form, it, wallets, transactions) } }
+
         /** True when any Filters-bar field is set — the search needle is
          * separate, it rides along with the bar's fields (ADR-0009). */
         val filtersActive: Boolean
@@ -307,8 +315,16 @@ class TransactionsViewModel(
         val fieldErrors: FieldErrors = emptyMap(),
         val submitting: Boolean = false,
         val deleting: Boolean = false,
+        /** "Split with others" (issue #90, web #153): non-null while the
+         * switch is on, and Save then records a Shared Expense. */
+        val split: SplitState? = null,
     ) {
         val isEditing: Boolean get() = editing != null
+
+        /** The switch is offered on a new Expense entered from nothing —
+         * never while editing a Transaction or completing a Draft. */
+        val splitOffered: Boolean
+            get() = editing == null && approving == null && type == TransactionType.EXPENSE
 
         val isTransfer: Boolean get() = type == TransactionType.TRANSFER
 
@@ -711,6 +727,7 @@ class TransactionsViewModel(
                 when (value) {
                     TransactionType.TRANSFER -> modal.copy(
                         type = value,
+                        split = null,
                         categoryId = null,
                         recurringCostId = null,
                         recurringIncomeId = null,
@@ -725,6 +742,7 @@ class TransactionsViewModel(
                     // Error — ADR-0017's rule, enforced at Save.
                     TransactionType.INCOME -> modal.copy(
                         type = value,
+                        split = null,
                         walletId = modal.walletId ?: spendable.firstOrNull()?.id,
                         categoryId = null,
                         recurringCostId = null,
@@ -784,6 +802,50 @@ class TransactionsViewModel(
 
     fun onDescriptionChange(value: String) =
         updateModal { it.copy(description = value.take(DESCRIPTION_MAX_LENGTH), error = null) }
+
+    // --- Split with others (issue #90, web #153) ---
+
+    /** The "Split with others" switch: on, the form asks for a Shared
+     * Expense — the paying Wallet becomes the picked one when it is my own
+     * and active, else my first own Wallet; off, it is the Expense again.
+     * Amount, date and Description survive either way. */
+    fun onSplitToggle() = updateModal { modal ->
+        when {
+            modal.split != null -> modal.copy(split = null, fieldErrors = emptyMap(), error = null)
+            !modal.splitOffered -> modal
+            else -> {
+                val own = payingWallets(_uiState.value.wallets)
+                modal.copy(
+                    split = SplitState(),
+                    walletId = modal.walletId?.takeIf { id -> own.any { it.id == id } } ?: own.firstOrNull()?.id,
+                    fieldErrors = emptyMap(),
+                    error = null,
+                )
+            }
+        }
+    }
+
+    /** The "Me" box: whether my own Share is part of the split. */
+    fun onSplitIncludeMeChange(included: Boolean) = updateSplit { it.copy(includeMe = included) }
+
+    fun onSplitQueryChange(value: String) = updateSplit { it.copy(query = value) }
+
+    /** Add a Contact Wallet to the people; the search clears. */
+    fun onSplitAdd(contactId: Int) {
+        if (splitContacts(_uiState.value.wallets).none { it.id == contactId }) return
+        updateSplit { it.copy(contactIds = it.contactIds + contactId, query = "") }
+    }
+
+    /** Enter in the search adds its first match, never saves the form. */
+    fun onSplitAddFirstMatch() {
+        _uiState.value.splitView?.matches?.firstOrNull()?.let { onSplitAdd(it.id) }
+    }
+
+    fun onSplitRemove(contactId: Int) = updateSplit { it.copy(contactIds = it.contactIds - contactId) }
+
+    private fun updateSplit(transform: (SplitState) -> SplitState) = updateModal { modal ->
+        modal.split?.let { modal.copy(split = transform(it), error = null) } ?: modal
+    }
 
     // --- Location (ticket #29) ---
 
@@ -1384,10 +1446,16 @@ class TransactionsViewModel(
     fun submit() {
         val modal = _uiState.value.modal ?: return
         if (!modal.canSave) return
-        val fieldErrors = validateTransactionForm(modal, _uiState.value.wallets)
+        val split = modal.split
+        val fieldErrors = if (split != null) {
+            validateSharedExpenseForm(modal, split, _uiState.value.wallets)
+        } else {
+            validateTransactionForm(modal, _uiState.value.wallets)
+        }
         updateModal { it.copy(fieldErrors = fieldErrors) }
         if (fieldErrors.isNotEmpty()) return
         when {
+            split != null -> createSharedExpense(modal, split)
             modal.approving != null -> approveFromForm(modal)
             modal.isEditing -> update(modal)
             else -> create()
@@ -1464,6 +1532,41 @@ class TransactionsViewModel(
                 }
             } catch (_: Exception) {
                 updateModal { it.copy(submitting = false, error = UiText.of(R.string.errors_transactions_create)) }
+            }
+        }
+    }
+
+    /** Save with the switch on: one `POST /shared-expenses`, which writes
+     * ordinary Transactions — the ledger and Balances follow through the
+     * data version bump (ADR-0002); a refused rule is said by its code
+     * (#89) in the form banner. */
+    private fun createSharedExpense(modal: ModalState, split: SplitState) {
+        val wallets = _uiState.value.wallets
+        val draft = SharedExpenseDraft(
+            date = modal.date,
+            amount = parseAmountInput(modal.amount)!!.toPlainString(),
+            description = modal.description.trim().ifEmpty { null },
+            walletId = modal.walletId,
+            categoryId = modal.categoryId,
+            // The form's order — wallet order — is the leftover cents' order.
+            contactWalletIds = splitContacts(wallets).map { it.id }.filter { it in split.contactIds },
+            includeMe = split.includeMe,
+        )
+        viewModelScope.launch {
+            updateModal { it.copy(submitting = true, error = null) }
+            try {
+                val result = transactions.createSharedExpense(draft)
+                _uiState.update { state ->
+                    state.copy(
+                        modal = null,
+                        savedWarning = if (result.warning) UiText.of(R.string.transactions_saved_cash_negative) else null,
+                    )
+                }
+            } catch (error: ApiException) {
+                val fallback = UiText.of(R.string.errors_shared_expense_save)
+                updateModal { it.copy(submitting = false, error = apiErrorMessage(error, fallback, fallback)) }
+            } catch (_: Exception) {
+                updateModal { it.copy(submitting = false, error = UiText.of(R.string.errors_shared_expense_save)) }
             }
         }
     }

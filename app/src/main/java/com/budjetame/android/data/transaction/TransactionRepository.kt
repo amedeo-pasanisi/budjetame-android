@@ -1,5 +1,7 @@
 package com.budjetame.android.data.transaction
 
+import com.budjetame.android.data.api.SharedExpenseCreateRequest
+import com.budjetame.android.data.api.SharedExpenseResultDto
 import com.budjetame.android.data.api.TRANSACTION_PAGE_LIMIT
 import com.budjetame.android.data.api.TransactionApi
 import com.budjetame.android.data.api.TransactionCreateRequest
@@ -113,7 +115,32 @@ interface TransactionGateway {
      * and its dated name are exactly what the backend produced (the
      * client never reshapes the workbook). */
     suspend fun export(filters: TransactionFilters): ExportFile
+
+    /** Record a Shared Expense (issue #90, web #153): the server writes my
+     * Share as an Expense and a Share Transfer to each Contact Wallet, and
+     * answers them with the Cash negative-balance indicator. A refused rule
+     * carries its code (#89). The default body keeps the screen fakes that
+     * never split an expense compiling. */
+    suspend fun createSharedExpense(draft: SharedExpenseDraft): SharedExpenseResultDto =
+        throw UnsupportedOperationException("This gateway records no Shared Expense")
 }
+
+/**
+ * What the "Split with others" form drafts (issue #90) — UI-independent,
+ * like [TransactionDraft]. `amount` is the total paid, `walletId` the Wallet
+ * I paid with, `categoryId` my own Share's Category (dropped when I am not
+ * included), `contactWalletIds` the people in the form's order — the order
+ * the leftover cents of the equal split go in, after me.
+ */
+data class SharedExpenseDraft(
+    val date: String,
+    val amount: String,
+    val description: String?,
+    val walletId: Int?,
+    val categoryId: Int?,
+    val contactWalletIds: List<Int>,
+    val includeMe: Boolean,
+)
 
 /**
  * The fields a create or edit form drafts — UI-independent, so a future
@@ -308,6 +335,20 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
         }
     }
 
+    override suspend fun createSharedExpense(draft: SharedExpenseDraft): SharedExpenseResultDto = call {
+        api.createSharedExpense(
+            SharedExpenseCreateRequest(
+                date = draft.date,
+                amount = draft.amount,
+                description = draft.description,
+                wallet_id = draft.walletId,
+                category_id = draft.categoryId.takeIf { draft.includeMe },
+                contact_wallet_ids = draft.contactWalletIds,
+                include_me = draft.includeMe,
+            ),
+        )
+    }
+
     override suspend fun deleteTransaction(id: Int): TransactionDeleteResultDto =
         call { api.delete(id) }
 
@@ -364,6 +405,7 @@ internal fun undoRequestOf(row: TransactionDto): TransactionUndoRequest = Transa
     longitude = row.longitude,
     place_name = row.place_name,
     place_id = row.place_id,
+    is_share = row.is_share,
     mirror_key = row.mirror_key,
 )
 

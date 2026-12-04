@@ -113,6 +113,33 @@ class TransactionUndoTest {
     }
 
     @Test
+    fun `a Share's Transfer comes back a Share`() = runBlocking {
+        // A Shared Expense (issue #90) writes its Transfers with is_share;
+        // undoing a deleted one sends it back so the Share stays a Share.
+        server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
+        val share = TransactionDto(
+            id = 8,
+            type = TransactionType.TRANSFER,
+            amount = "3.33",
+            date = "2026-12-04",
+            source_wallet_id = 1,
+            destination_wallet_id = 11,
+            description = "Dinner",
+            is_share = true,
+            created_at = "2026-12-04T10:00:00Z",
+        )
+
+        repository.undoTransaction(share)
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(JsonPrimitive(true), body["is_share"])
+        assertEquals(
+            setOf("id", "type", "amount", "date", "source_wallet_id", "destination_wallet_id", "description", "is_share"),
+            body.keys,
+        )
+    }
+
+    @Test
     fun `a transfer's undo carries both legs and its income pin`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
         val transfer = TransactionDto(

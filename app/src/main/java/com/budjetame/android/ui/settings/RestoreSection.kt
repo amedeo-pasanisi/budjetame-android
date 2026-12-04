@@ -126,6 +126,11 @@ private fun RestoreStepDialog(
                 text = localized {
                     Column {
                         Text(stringResource(R.string.settings_restore_confirm_text))
+                        // A Backup carries no Contact link (issue #97, web #160).
+                        Text(
+                            text = stringResource(R.string.settings_restore_links_text),
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                         Text(
                             text = stringResource(R.string.settings_restore_confirm_lost),
                             modifier = Modifier.padding(top = 8.dp),

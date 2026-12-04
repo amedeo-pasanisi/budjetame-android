@@ -74,6 +74,10 @@ data class TransactionDto(
     val longitude: String? = null,
     val place_name: String? = null,
     val place_id: String? = null,
+    /** True on the Transfer of a Share a Shared Expense wrote (issue #90,
+     * web #153): never shown, read for the "For" picker's suggestions and
+     * sent back on Undo so the Share comes back a Share. */
+    val is_share: Boolean = false,
     val warning: Boolean = false,
     val created_at: String,
     /** Mirroring (web #156; values and readers in Mirroring.kt): which half
@@ -319,6 +323,9 @@ data class TransactionUndoRequest(
     val longitude: String? = null,
     val place_name: String? = null,
     val place_id: String? = null,
+    /** A Share's Transfer (issue #90) comes back a Share; false is the
+     * server default and stays off the wire. */
+    val is_share: Boolean = false,
     /** A half of a mirrored pair sends its pair key back, so the pair — or
      * the pending Draft — comes back instead of an unpaired Transaction
      * (issue #95, web #158). */
@@ -389,6 +396,12 @@ interface TransactionApi {
     /** 201 with the created Transaction; 422 on a type-rule violation. */
     @POST("transactions")
     suspend fun create(@Body body: TransactionCreateRequest): TransactionDto
+
+    /** 201 with the Transactions a Shared Expense wrote (issue #90, web
+     * #153); 422 with a rule code (`shared_expense.*`, `paying_wallet.*`,
+     * `wallet.frozen`, …), 403 for a foreign Wallet or Category. */
+    @POST("shared-expenses")
+    suspend fun createSharedExpense(@Body body: SharedExpenseCreateRequest): SharedExpenseResultDto
 
     /** PATCH for an Expense/Income whose Recurring Cost link is untouched:
      * `category_id` is always present, `recurring_cost_id` never is. */
