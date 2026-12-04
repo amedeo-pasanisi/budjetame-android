@@ -48,6 +48,10 @@ val DraftTransactionDto.isMirror: Boolean get() = origin == DraftOrigin.MIRROR
 val DraftTransactionDto.isChange: Boolean
     get() = isMirror && (purpose == DraftPurpose.REPLACEMENT || purpose == DraftPurpose.REMOVAL)
 
+/** A change Draft is Approved as it stands (issue #95, web #158): it has no
+ * Edit, so no form opens for it. */
+val DraftTransactionDto.offersEdit: Boolean get() = !isChange
+
 /** Only what the Account's own Assistant wrote can be Discarded. */
 val DraftTransactionDto.offersDiscard: Boolean get() = !isMirror
 
@@ -73,6 +77,10 @@ object MirrorState {
     const val APPROVED = "approved"
     const val CHANGE_PENDING = "change_pending"
 }
+
+/** True while a correction or a removal I made to a mirrored pair waits for
+ * the other person's Approve (issue #95, web #158), on either half. */
+val TransactionDto.isChangePending: Boolean get() = mirror_state == MirrorState.CHANGE_PENDING
 
 /** The one thing of the other Account's ledger I may see on a Transaction of
  * mine (web #156): whether their side of what I recorded is still a Draft or

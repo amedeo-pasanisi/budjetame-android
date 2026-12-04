@@ -326,6 +326,10 @@ data class TransactionUndoRequest(
     /** A Share's Transfer (issue #90) comes back a Share; false is the
      * server default and stays off the wire. */
     val is_share: Boolean = false,
+    /** A half of a mirrored pair sends its pair key back, so the pair — or
+     * the pending Draft — comes back instead of an unpaired Transaction
+     * (issue #95, web #158). */
+    val mirror_key: String? = null,
 )
 
 /** The result of a Transaction delete (US10/ID8): the Cash negative-balance

@@ -28,7 +28,9 @@ import org.junit.Test
  * body so the server restores that same Occurrence (ticket #61); a
  * success bumps the data version — every screen, the Recurring ones
  * included, revalidates on it (ADR-0002) — and the pin-taken 422 bumps
- * nothing.
+ * nothing. A half of a mirrored pair sends back its `mirror_key`, so the
+ * pair (or the pending Draft) comes back (issue #95, web #158) — and never
+ * its `mirror_role` / `mirror_state`, which the request forbids.
  */
 class TransactionUndoTest {
 
@@ -64,6 +66,9 @@ class TransactionUndoTest {
         place_id = "ChIJ123",
         warning = true,
         created_at = "2026-08-03T10:00:00Z",
+        mirror_role = "origin",
+        mirror_state = "change_pending",
+        mirror_key = "0f3c9a7e5b1d4c2a8e6f0b9d7c5a3e1f",
     )
 
     private val rowJson = """
@@ -99,6 +104,7 @@ class TransactionUndoTest {
                 "longitude" to JsonPrimitive("9.19"),
                 "place_name" to JsonPrimitive("Palestra"),
                 "place_id" to JsonPrimitive("ChIJ123"),
+                "mirror_key" to JsonPrimitive("0f3c9a7e5b1d4c2a8e6f0b9d7c5a3e1f"),
             ),
         )
         assertEquals(expected, body)

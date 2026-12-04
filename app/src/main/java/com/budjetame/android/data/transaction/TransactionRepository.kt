@@ -406,6 +406,7 @@ internal fun undoRequestOf(row: TransactionDto): TransactionUndoRequest = Transa
     place_name = row.place_name,
     place_id = row.place_id,
     is_share = row.is_share,
+    mirror_key = row.mirror_key,
 )
 
 /**
