@@ -72,6 +72,16 @@ fun BudjetameApp(
         (context as? ComponentActivity)?.viewModelStore?.clear()
     }
 
+    // The live signal (ADR-0012) is open only while signed in: sign out,
+    // account deletion and a refused stored token close it. The re-check
+    // after an Activity re-creation (Checking) leaves an open stream alone.
+    val signedIn = when (authState) {
+        is AuthState.SignedIn -> true
+        AuthState.SignedOut -> false
+        AuthState.Checking, AuthState.CheckingFailed -> null
+    }
+    LaunchedEffect(signedIn) { signedIn?.let(container.liveSignal::setSignedIn) }
+
     // The Account's Locale (issue #59): every screen renders amounts and
     // dates in it, and a change in Settings recomposes the readers in place.
     val localeCode by container.authRepository.locale.collectAsStateWithLifecycle()
