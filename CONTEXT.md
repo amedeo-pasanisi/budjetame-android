@@ -32,6 +32,10 @@ _Avoid_: account, bank account
 A Wallet that represents a person or organization whose debts with the user are tracked (e.g. "Marco"). A positive balance means they owe you; a negative one means you owe them. Money moves in and out via Transfers, and an Expense on it records consumption the contact paid for.
 _Avoid_: third-party account, friends account, IOU
 
+**Contact link**:
+The tie between two Contact Wallets of two different Accounts, each standing for the other person. It is made through an invitation link created from a Contact Wallet, on which the inviter types the name they go by; the Account that opens it picks or creates the Contact Wallet that stands for the inviter. A Contact Wallet carries at most one. While it holds, what either Account records on its Contact Wallet is mirrored to the other. Either side can cut it, and each keeps its Wallets and Transactions. On the phone the invitation link is created, copied, shared and revoked from the Contact Wallet's modal; whoever opens it accepts it in the browser, on the web.
+_Avoid_: group, member, friend, connection, sync
+
 **Transaction**:
 A dated money movement recorded on one or two Wallets. Types: Expense, Income, Transfer, Opening Balance.
 _Avoid_: entry, movement, operation, record

@@ -36,4 +36,31 @@
     <string name="wallet_form_freeze_balance">Per congelare serve un saldo di %1$s (attualmente %2$s)</string>
     <string name="wallet_form_freeze_description">Nasconde il portafoglio e lo rende in sola lettura. Possibile solo con saldo %1$s; le transazioni restano visibili.</string>
     <string name="wallet_form_amount_placeholder">0,00</string>
+
+    <!-- Contact link (issue #92, web #155). -->
+    <string name="wallets_linked_subtitle">%1$s · Collegato con %2$s</string>
+    <string name="contact_link_title">Collegamento contatto</string>
+    <string name="contact_link_linked">Collegato con %1$s</string>
+    <string name="contact_link_linked_hint">Questo portafoglio è collegato al portafoglio Contatto che %1$s tiene per te.</string>
+    <string name="contact_link_cut">Interrompi collegamento</string>
+    <string name="contact_link_cut_confirm">Tocca di nuovo per interrompere</string>
+    <string name="contact_link_cut_hint">Entrambi conservate portafogli e transazioni.</string>
+    <string name="contact_link_cutting">Interruzione…</string>
+    <string name="contact_link_cut_error">Impossibile interrompere il collegamento.</string>
+    <string name="contact_link_invite_hint">Invita %1$s a collegare questo portafoglio con il portafoglio Contatto che tiene per te.</string>
+    <string name="contact_link_invite_name">Il tuo nome</string>
+    <string name="contact_link_invite_name_hint">Vedrà questo nome, mai la tua email.</string>
+    <string name="contact_link_invite_create">Crea link di invito</string>
+    <string name="contact_link_invite_creating">Creazione…</string>
+    <string name="contact_link_invite_error">Impossibile creare l\'invito.</string>
+    <string name="contact_link_invitation_label">Link di invito</string>
+    <string name="contact_link_invitation_hint">Invia questo link a %1$s. Funziona una sola volta, e ti vedrà come %2$s.</string>
+    <string name="contact_link_invitation_copy">Copia link</string>
+    <string name="contact_link_invitation_copied">Copiato</string>
+    <string name="contact_link_invitation_share">Condividi</string>
+    <string name="contact_link_revoke">Revoca link</string>
+    <string name="contact_link_revoke_confirm">Tocca di nuovo per revocare</string>
+    <string name="contact_link_revoke_hint">Il link che hai inviato smette di funzionare.</string>
+    <string name="contact_link_revoking">Revoca…</string>
+    <string name="contact_link_revoke_error">Impossibile revocare il link.</string>
 </resources>

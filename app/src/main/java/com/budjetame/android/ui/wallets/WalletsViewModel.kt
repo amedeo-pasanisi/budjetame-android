@@ -1,5 +1,6 @@
 package com.budjetame.android.ui.wallets
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.budjetame.android.R
@@ -13,6 +14,7 @@ import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.amountFieldError
 import com.budjetame.android.ui.common.apiErrorMessage
 import com.budjetame.android.ui.common.parseAmountInput
+import com.budjetame.android.ui.common.ruleMessageOr
 import com.budjetame.android.ui.undo.DeletedEntity
 import com.budjetame.android.ui.undo.UndoSink
 import java.math.BigDecimal
@@ -48,23 +50,54 @@ data class WalletModalState(
     /** Why the last delete failed — the backend's rule ("This wallet has 12
      * transactions") through the error catalogue, or the generic line. */
     val deleteError: UiText? = null,
+    /** The Contact link section's own state (issue #92). */
+    val contactLink: ContactLinkState = ContactLinkState(),
 ) {
     val editing: Boolean get() = wallet != null
 
     /** Submit-and-validate (ADR-0009): Save is disabled by in-flight work
-     * only — a save, a freeze or a delete — never by validation. */
-    val busy: Boolean get() = submitting || freezing || deleting
+     * only — a save, a freeze, a delete or a Contact link write — never by
+     * validation. */
+    val busy: Boolean get() = submitting || freezing || deleting || contactLink.busy
+
+    /** The Contact link section shows on a Contact Wallet's edit modal only
+     * (web #155); a Frozen Wallet is read-only, so it shows there only to
+     * cut a link the Wallet still carries — never to invite. */
+    val showsContactLink: Boolean
+        get() = wallet != null && wallet.type == WalletType.CONTACT && (!wallet.frozen || wallet.linked)
 
     /** Freeze only when the balance is exactly €0 (ADR-0002). */
     val canFreeze: Boolean
         get() = editing && wallet?.let { BigDecimal(it.balance).compareTo(BigDecimal.ZERO) == 0 } == true
 }
 
+/**
+ * The Contact link section of a Contact Wallet's modal (issue #92, web
+ * #155): the name I go by while inviting, its Field Error, the write in
+ * flight, the tap-again confirmation shared by Revoke and Cut, and the last
+ * refusal. What the section shows — invite, a pending invitation, linked —
+ * is read from the Wallet itself.
+ */
+data class ContactLinkState(
+    val name: String = "",
+    val fieldErrors: FieldErrors = emptyMap(),
+    val busy: Boolean = false,
+    val confirming: Boolean = false,
+    val error: UiText? = null,
+)
+
+/** The other person's name on a linked Contact Wallet ("Linked with …"),
+ * the Wallet's own name when the server has none; null when not linked. */
+fun linkedNameOf(wallet: WalletDto): String? =
+    if (wallet.linked) wallet.linked_name ?: wallet.name else null
+
 /** The Wallet form's Field Error keys (ADR-0009): one per field a message
  * can render under. */
 object WalletFields {
     const val NAME = "name"
     const val OPENING_BALANCE = "openingBalance"
+    /** The Contact link section's "Your name" (issue #92). */
+    const val INVITE_NAME = "inviteName"
 }
 
 /**
@@ -279,6 +312,91 @@ class WalletsViewModel(
                 }
             } catch (_: Exception) {
                 updateModal { it.copy(deleting = false, deleteError = UiText.of(R.string.errors_wallets_delete)) }
+            }
+        }
+    }
+
+    fun onInviteNameChange(value: String) =
+        updateModal { it.copy(contactLink = it.contactLink.copy(name = value)) }
+
+    /**
+     * Create an invitation link on the modal's Contact Wallet under the name
+     * I go by (issue #92); a pending one is replaced. An empty name is a
+     * Field Error and sends nothing. A Frozen or linked Wallet offers no
+     * invitation.
+     */
+    fun onCreateInvitation() {
+        val modal = _uiState.value.modal ?: return
+        val wallet = modal.wallet ?: return
+        if (modal.busy || wallet.type != WalletType.CONTACT || wallet.frozen || wallet.linked) return
+        val name = modal.contactLink.name.trim()
+        val fieldErrors: FieldErrors = if (name.isEmpty()) {
+            mapOf(WalletFields.INVITE_NAME to UiText.of(R.string.field_error_name_empty))
+        } else {
+            emptyMap()
+        }
+        updateModal { it.copy(contactLink = it.contactLink.copy(fieldErrors = fieldErrors)) }
+        if (fieldErrors.isNotEmpty()) return
+        runContactLinkWrite(wallet.id, R.string.contact_link_invite_error) { wallets.createInvitation(wallet.id, name) }
+    }
+
+    /** Revoke the pending invitation: the first tap arms the confirmation,
+     * the second revokes — the link already sent stops working. */
+    fun onRevokeInvitationTap() {
+        val wallet = _uiState.value.modal?.wallet ?: return
+        if (wallet.invitation == null) return
+        confirmThen(wallet.id, R.string.contact_link_revoke_error) { wallets.revokeInvitation(wallet.id) }
+    }
+
+    /** Cut the Contact link, with the same tap-again confirmation; both
+     * sides keep their Wallets and Transactions. */
+    fun onCutLinkTap() {
+        val wallet = _uiState.value.modal?.wallet ?: return
+        if (!wallet.linked) return
+        confirmThen(wallet.id, R.string.contact_link_cut_error) { wallets.cutContactLink(wallet.id) }
+    }
+
+    private fun confirmThen(walletId: Int, @StringRes fallback: Int, write: suspend () -> WalletDto) {
+        val modal = _uiState.value.modal ?: return
+        if (modal.busy) return
+        if (!modal.contactLink.confirming) {
+            updateModal { it.copy(contactLink = it.contactLink.copy(confirming = true, error = null)) }
+            return
+        }
+        runContactLinkWrite(walletId, fallback, write)
+    }
+
+    /** One Contact link write: the Wallet it answers replaces the held one
+     * in the list and in the modal, which stays open; a refusal is said by
+     * its rule code (#89), else by [fallback]. The transport bumps
+     * DataVersion on success (ADR-0002). */
+    private fun runContactLinkWrite(walletId: Int, @StringRes fallback: Int, write: suspend () -> WalletDto) {
+        viewModelScope.launch {
+            updateModal { it.copy(contactLink = it.contactLink.copy(busy = true, error = null)) }
+            try {
+                val updated = write()
+                _uiState.update { state ->
+                    state.copy(
+                        wallets = state.wallets.map { if (it.id == updated.id) updated else it },
+                        modal = state.modal?.let { modal ->
+                            if (modal.wallet?.id == walletId) {
+                                modal.copy(wallet = updated, contactLink = ContactLinkState())
+                            } else {
+                                modal
+                            }
+                        },
+                    )
+                }
+            } catch (error: Exception) {
+                updateModal {
+                    it.copy(
+                        contactLink = it.contactLink.copy(
+                            busy = false,
+                            confirming = false,
+                            error = error.ruleMessageOr(UiText.of(fallback)),
+                        ),
+                    )
+                }
             }
         }
     }
