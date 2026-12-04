@@ -150,6 +150,22 @@ data class SharedExpenseDraft(
     val paidByWalletId: Int? = null,
 )
 
+/** The wire body of a Shared Expense — `POST /shared-expenses`, and the
+ * bundle Approve's `shared_expense` (issue #98): my Share's Category only
+ * when I am included. */
+internal fun sharedExpenseRequestOf(draft: SharedExpenseDraft) = SharedExpenseCreateRequest(
+    date = draft.date,
+    amount = draft.amount,
+    description = draft.description,
+    wallet_id = draft.walletId,
+    category_id = draft.categoryId.takeIf { draft.includeMe },
+    contact_wallet_ids = draft.contactWalletIds,
+    include_me = draft.includeMe,
+    my_share = draft.myShare,
+    contact_shares = draft.contactShares,
+    paid_by_wallet_id = draft.paidByWalletId,
+)
+
 /**
  * The fields a create or edit form drafts — UI-independent, so a future
  * Gemini App Functions capability calls the same gateway methods. `type` is
@@ -344,20 +360,7 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
     }
 
     override suspend fun createSharedExpense(draft: SharedExpenseDraft): SharedExpenseResultDto = call {
-        api.createSharedExpense(
-            SharedExpenseCreateRequest(
-                date = draft.date,
-                amount = draft.amount,
-                description = draft.description,
-                wallet_id = draft.walletId,
-                category_id = draft.categoryId.takeIf { draft.includeMe },
-                contact_wallet_ids = draft.contactWalletIds,
-                include_me = draft.includeMe,
-                my_share = draft.myShare,
-                contact_shares = draft.contactShares,
-                paid_by_wallet_id = draft.paidByWalletId,
-            ),
-        )
+        api.createSharedExpense(sharedExpenseRequestOf(draft))
     }
 
     override suspend fun deleteTransaction(id: Int): TransactionDeleteResultDto =

@@ -555,7 +555,7 @@ private fun Ledger(
                 stickyHeader(key = "drafts") {
                     Surface(color = MaterialTheme.colorScheme.background) {
                         DraftTransactionsBlock(
-                            drafts = state.drafts,
+                            items = state.draftItems,
                             wallets = state.wallets,
                             categories = state.categories,
                             error = state.draftError?.resolve(),
@@ -563,6 +563,12 @@ private fun Ledger(
                             onEdit = viewModel::editDraft,
                             onDiscard = viewModel::discardDraft,
                             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            bundleActions = BundleCardActions(
+                                onWalletChange = viewModel::onBundleWalletChange,
+                                onCategoryChange = viewModel::onBundleCategoryChange,
+                                onApprove = viewModel::approveBundle,
+                                onDiscard = viewModel::discardBundle,
+                            ),
                         )
                     }
                 }

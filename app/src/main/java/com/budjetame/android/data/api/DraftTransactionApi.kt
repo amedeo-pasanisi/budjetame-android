@@ -71,4 +71,28 @@ interface DraftTransactionApi {
 
     @DELETE("draft-transactions/{id}")
     suspend fun discard(@Path("id") id: Int)
+
+    /** Approve a Shared Expense the Assistant wrote, whole (issue #98, web
+     * #161): every Transaction its lines say, or none, answered like
+     * `POST /shared-expenses`; the Drafts go in the same step. */
+    @POST("draft-transactions/bundles/{key}/approve")
+    suspend fun approveBundle(@Path("key") key: String, @Body body: DraftBundleApproveRequest): SharedExpenseResultDto
+
+    /** Discard a Shared Expense the Assistant wrote, whole: 204, no Undo. */
+    @DELETE("draft-transactions/bundles/{key}")
+    suspend fun discardBundle(@Path("key") key: String)
 }
+
+/**
+ * The bundle Approve's body (web `DraftBundleApprove`, extra="forbid"):
+ * from the card, the paying Wallet and my Share's Category chosen once
+ * (absent = keep what the lines carry); from the Shared Expense form opened
+ * after a refusal, the form's whole Shared Expense in place of the lines.
+ * Null fields stay off the wire.
+ */
+@Serializable
+data class DraftBundleApproveRequest(
+    val wallet_id: Int? = null,
+    val category_id: Int? = null,
+    val shared_expense: SharedExpenseCreateRequest? = null,
+)
