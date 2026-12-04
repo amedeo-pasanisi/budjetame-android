@@ -303,10 +303,19 @@ internal fun TransactionForm(
             modifier = Modifier.padding(top = 12.dp),
         ) {
             val amountError = modal.fieldErrors[TransactionFields.AMOUNT]
+            // A Contact Wallet that paid (#91): the field is my own Share,
+            // held apart so switching back to me finds the total as typed.
+            val contactPaid = split?.payer != null
             OutlinedTextField(
-                value = modal.amount,
-                onValueChange = onAmountChange,
-                label = { Text(stringResource(R.string.transaction_form_amount)) },
+                value = if (contactPaid) split!!.ownShare else modal.amount,
+                onValueChange = if (contactPaid) splitActions.onOwnShareChange else onAmountChange,
+                label = {
+                    Text(
+                        stringResource(
+                            if (contactPaid) R.string.shared_expense_form_my_share else R.string.transaction_form_amount,
+                        ),
+                    )
+                },
                 placeholder = { Text(stringResource(R.string.transaction_form_amount_placeholder)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,

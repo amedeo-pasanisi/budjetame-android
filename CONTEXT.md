@@ -57,7 +57,7 @@ An Expense entered with "Split with others" on, for something paid for several p
 _Avoid_: expense (alone), group expense, split, bill, shared transaction
 
 **Share**:
-The euro amount of a Shared Expense that one person consumed. The Shares of a Shared Expense always sum exactly to its amount; they are either equal — floored to the cent, the leftover cents one each in the order the form lists the people, the user first — or typed one by one. What someone owes for a Share, they owe to whoever paid. In Italian the term is "Quota".
+The euro amount of a Shared Expense that one person consumed. The Shares of a Shared Expense always sum exactly to its amount; they are either equal — floored to the cent, the leftover cents one each in the order the form lists the people, the user first — or typed one by one ("By amount"), the user being one of the people exactly when their own Share is filled in. What someone owes for a Share, they owe to whoever paid. In Italian the term is "Quota".
 _Avoid_: quota (in English), portion, split, part
 
 **Recurring Cost**:

@@ -24,6 +24,7 @@ import com.budjetame.android.data.recurringcost.ApiRecurringCostRepository
 import com.budjetame.android.data.recurringincome.ApiRecurringIncomeRepository
 import com.budjetame.android.data.transaction.ApiTransactionRepository
 import com.budjetame.android.data.transaction.LatLng
+import com.budjetame.android.data.transaction.SharedExpenseDraft
 import com.budjetame.android.data.wallet.ApiWalletRepository
 import com.budjetame.android.ui.common.english
 import java.math.BigDecimal
@@ -168,17 +169,41 @@ class SharedExpenseViewModelTest {
         sharedExpenseRefusal?.let { return jsonResponse(422, it) }
         val fields = json.parseToJsonElement(body).jsonObject
         val amountCents = BigDecimal(fields.getValue("amount").jsonPrimitive.content).movePointRight(2).toInt()
-        val contacts = fields.getValue("contact_wallet_ids").jsonArray.map { it.jsonPrimitive.int }
-        val includeMe = fields["include_me"]?.jsonPrimitive?.boolean ?: true
-        val walletId = fields.getValue("wallet_id").jsonPrimitive.int
-        val people = contacts.size + if (includeMe) 1 else 0
-        val base = amountCents / people
-        val rest = amountCents % people
-        val shares = List(people) { index -> base + if (index < rest) 1 else 0 }
         val date = fields.getValue("date").jsonPrimitive.content
         val description = fields["description"]?.jsonPrimitive?.contentOrNull
         val written = mutableListOf<TransactionDto>()
         var nextId = (transactionStore.maxOfOrNull { it.id } ?: 100) + 1
+        // A Contact Wallet paid (#91): one Expense of my Share on it.
+        fields["paid_by_wallet_id"]?.jsonPrimitive?.int?.let { payer ->
+            written += TransactionDto(
+                id = nextId,
+                type = TransactionType.EXPENSE,
+                amount = cents(amountCents),
+                date = date,
+                wallet_id = payer,
+                category_id = fields["category_id"]?.jsonPrimitive?.contentOrNull?.toInt(),
+                description = description,
+                created_at = "2026-12-04T10:00:00Z",
+            )
+            transactionStore += written
+            return jsonResponse(201, """{"transactions":${json.encodeToString(written.toList())},"warning":false}""")
+        }
+        val contacts = fields.getValue("contact_wallet_ids").jsonArray.map { it.jsonPrimitive.int }
+        val walletId = fields.getValue("wallet_id").jsonPrimitive.int
+        // Typed Shares (#91): taken as typed, I am in exactly when my_share is sent.
+        val typed = fields["contact_shares"]?.jsonArray?.map {
+            BigDecimal(it.jsonPrimitive.content).movePointRight(2).toInt()
+        }
+        val mine = fields["my_share"]?.jsonPrimitive?.contentOrNull?.let { BigDecimal(it).movePointRight(2).toInt() }
+        val includeMe = if (typed != null) mine != null else fields["include_me"]?.jsonPrimitive?.boolean ?: true
+        val people = contacts.size + if (includeMe) 1 else 0
+        val shares = if (typed != null) {
+            listOfNotNull(mine) + typed
+        } else {
+            val base = amountCents / people
+            val rest = amountCents % people
+            List(people) { index -> base + if (index < rest) 1 else 0 }
+        }
         var shareIndex = 0
         if (includeMe) {
             written += TransactionDto(
@@ -502,5 +527,266 @@ class SharedExpenseViewModelTest {
             modal.error?.english(),
         )
         assertNotNull("the form stays open", modal.split)
+    }
+
+    // --- By amount: typed Shares (issue #91, web #154) ---
+
+    @Test
+    fun `by amount shows what is left to assign, and I am in exactly when my Share is filled in`() = runBlocking {
+        loaded()
+        viewModel.openCreate()
+        viewModel.onSplitToggle()
+        viewModel.onAmountChange("60")
+        viewModel.onSplitAdd(12) // Chicca
+        viewModel.onSplitAdd(11) // Marco
+        viewModel.onSplitTypedChange(true)
+
+        assertTrue(split.typed)
+        assertFalse("no Share of mine typed: I am not in", split.includeMe)
+        assertNull("no Share is typed yet", split.leftToAssign)
+
+        viewModel.onSplitShareChange(11, "20")
+        viewModel.onSplitShareChange(12, "10,50")
+        assertEquals(BigDecimal("29.50"), split.leftToAssign)
+
+        viewModel.onSplitShareChange(null, "30")
+        assertTrue(split.includeMe)
+        assertEquals("30", split.myTypedShare)
+        assertEquals(listOf("20", "10,50"), split.people.map { it.typedShare })
+        assertEquals("it can go below zero", BigDecimal("-0.50"), split.leftToAssign)
+
+        viewModel.onSplitShareChange(12, "x")
+        assertNull("an invalid Share leaves nothing to count", split.leftToAssign)
+
+        viewModel.onSplitTypedChange(false)
+        assertTrue("equally: the Me box again", split.includeMe)
+        assertEquals(listOf(BigDecimal("20.00"), BigDecimal("20.00")), split.people.map { it.share })
+        viewModel.onSplitTypedChange(true)
+        assertEquals("the typed Shares are kept", listOf("20", "x"), split.people.map { it.typedShare })
+    }
+
+    @Test
+    fun `typed Shares save posts my Share and each person's in wallet order`() = runBlocking {
+        loaded()
+        viewModel.openCreate()
+        viewModel.onDateChange("2026-12-04")
+        viewModel.onSplitToggle()
+        viewModel.onAmountChange("60")
+        viewModel.onCategoryChange(7)
+        viewModel.onSplitTypedChange(true)
+        viewModel.onSplitAdd(12)
+        viewModel.onSplitAdd(11)
+        viewModel.onSplitShareChange(12, "10")
+        viewModel.onSplitShareChange(11, "20,00")
+        viewModel.onSplitShareChange(null, "30")
+        viewModel.submit()
+
+        awaitState { it.modal == null && it.transactions.size == 3 }
+        assertEquals(
+            json.parseToJsonElement(
+                """{"date":"2026-12-04","amount":"60","wallet_id":1,"category_id":7,
+                   "contact_wallet_ids":[11,12],"include_me":true,"my_share":"30","contact_shares":["20.00","10"]}""",
+            ),
+            sharedExpenseBodies().single(),
+        )
+        val rows = viewModel.uiState.value.transactions.sortedBy { it.id }
+        assertEquals(listOf("30.00", "20.00", "10.00"), rows.map { it.amount })
+    }
+
+    @Test
+    fun `typed Shares without mine send no Share of mine and no Category`() = runBlocking {
+        loaded()
+        viewModel.openCreate()
+        viewModel.onSplitToggle()
+        viewModel.onAmountChange("15")
+        viewModel.onCategoryChange(7)
+        viewModel.onSplitTypedChange(true)
+        viewModel.onSplitAdd(11)
+        viewModel.onSplitShareChange(11, "15")
+        viewModel.submit()
+
+        awaitState { it.modal == null && it.transactions.size == 1 }
+        val body = sharedExpenseBodies().single()
+        assertFalse(body.containsKey("my_share"))
+        assertFalse(body.containsKey("category_id"))
+        assertEquals(false, body.getValue("include_me").jsonPrimitive.boolean)
+        assertEquals(json.parseToJsonElement("""["15"]"""), body.getValue("contact_shares"))
+    }
+
+    @Test
+    fun `someone added with no Share typed, and Shares that miss the amount, are Field Errors`() = runBlocking {
+        loaded()
+        viewModel.openCreate()
+        viewModel.onSplitToggle()
+        viewModel.onAmountChange("60")
+        viewModel.onSplitTypedChange(true)
+        viewModel.onSplitAdd(11)
+        viewModel.onSplitAdd(12)
+        viewModel.onSplitShareChange(11, "20")
+        viewModel.submit()
+        assertEquals(
+            mapOf(TransactionFields.PEOPLE to "Each share must be an amount above zero."),
+            modal.fieldErrors.english(),
+        )
+
+        viewModel.onSplitShareChange(12, "0")
+        viewModel.submit()
+        assertEquals("Each share must be an amount above zero.", modal.fieldErrors[TransactionFields.PEOPLE]?.english())
+
+        viewModel.onSplitShareChange(12, "35")
+        viewModel.submit()
+        assertEquals(
+            mapOf(TransactionFields.PEOPLE to "The shares add up to €55.00, not €60.00."),
+            modal.fieldErrors.english(),
+        )
+
+        viewModel.onAmountChange("0.01")
+        viewModel.onSplitShareChange(11, "0.01")
+        viewModel.onSplitRemove(12)
+        viewModel.submit()
+        assertTrue("typed: no amount-too-small", modal.fieldErrors.isEmpty())
+        awaitState { it.modal == null }
+        assertEquals(1, sharedExpenseBodies().size)
+    }
+
+    // --- Paid by a Contact Wallet (issue #91, web #154) ---
+
+    @Test
+    fun `paid by lists me and my active Contact Wallets`() = runBlocking {
+        loaded()
+        viewModel.openCreate()
+        viewModel.onSplitToggle()
+
+        assertNull("I paid", split.payer)
+        assertEquals(
+            listOf("Marco", "Chicca", "Luca", "Anna", "Bea", "Carlo"),
+            split.payers.map { it.name },
+        )
+    }
+
+    @Test
+    fun `a Contact Wallet that paid asks only my Share and its Category, and Save writes one Expense on it`() =
+        runBlocking {
+            loaded()
+            viewModel.openCreate()
+            viewModel.onDateChange("2026-12-04")
+            viewModel.onSplitToggle()
+            viewModel.onAmountChange("60")
+            viewModel.onDescriptionChange("Cinema")
+            viewModel.onSplitAdd(11)
+            viewModel.onSplitPayerChange(12)
+
+            assertEquals(12, split.payer?.id)
+            assertEquals("the total stays as typed", "60", modal.amount)
+            assertEquals("", split.ownShare)
+
+            viewModel.submit()
+            assertEquals(
+                "nobody added and no paying Wallet are no errors here",
+                mapOf(TransactionFields.AMOUNT to "Enter an amount"),
+                modal.fieldErrors.english(),
+            )
+
+            viewModel.onSplitOwnShareChange("20")
+            viewModel.onCategoryChange(7)
+            viewModel.submit()
+
+            awaitState { it.modal == null && it.transactions.size == 1 }
+            assertEquals(
+                json.parseToJsonElement(
+                    """{"date":"2026-12-04","amount":"20","description":"Cinema","category_id":7,
+                       "contact_wallet_ids":[],"include_me":true,"paid_by_wallet_id":12}""",
+                ),
+                sharedExpenseBodies().single(),
+            )
+            val row = viewModel.uiState.value.transactions.single()
+            assertEquals(TransactionType.EXPENSE, row.type)
+            assertEquals(12, row.wallet_id)
+        }
+
+    @Test
+    fun `switching Paid by back to me restores the full form as I left it`() = runBlocking {
+        loaded()
+        viewModel.openCreate()
+        viewModel.onSplitToggle()
+        viewModel.onAmountChange("60")
+        viewModel.onWalletChange(2)
+        viewModel.onSplitTypedChange(true)
+        viewModel.onSplitAdd(11)
+        viewModel.onSplitShareChange(11, "60")
+
+        viewModel.onSplitPayerChange(14)
+        viewModel.onSplitOwnShareChange("12")
+        viewModel.onSplitPayerChange(null)
+
+        assertNull(split.payer)
+        assertEquals("60", modal.amount)
+        assertEquals(2, modal.walletId)
+        assertTrue(split.typed)
+        assertEquals(listOf(11 to "60"), split.people.map { it.wallet.id to it.typedShare })
+
+        viewModel.onSplitPayerChange(14)
+        assertEquals("my Share as I typed it", "12", split.ownShare)
+    }
+
+    @Test
+    fun `the Shares and payer rules the server refuses are said by their codes`() = runBlocking {
+        sharedExpenseRefusal =
+            """{"detail":"The Shares must sum exactly to the amount","code":"shared_expense.shares_sum",""" +
+            """"params":{"sum":"55.00","amount":"60.00"}}"""
+        loaded()
+        viewModel.openCreate()
+        viewModel.onSplitToggle()
+        viewModel.onAmountChange("60")
+        viewModel.onSplitTypedChange(true)
+        viewModel.onSplitAdd(11)
+        viewModel.onSplitShareChange(11, "60")
+        viewModel.submit()
+        awaitState { it.modal?.submitting == false && it.modal.error != null }
+        assertEquals("The shares add up to €55.00, not €60.00.", modal.error?.english())
+
+        sharedExpenseRefusal =
+            """{"detail":"Someone else who paid is one of your Contact Wallets","code":"shared_expense.payer_not_contact","params":{}}"""
+        viewModel.onSplitPayerChange(11)
+        viewModel.onSplitOwnShareChange("5")
+        viewModel.submit()
+        awaitState { it.modal?.submitting == false && it.modal.error?.english()?.startsWith("Someone") == true }
+        assertEquals("Someone else who paid must be one of your Contact wallets.", modal.error?.english())
+    }
+
+    // --- Pre-filled from data (for the Assistant's bundle, #98) ---
+
+    @Test
+    fun `the form opens pre-filled with typed Shares, or with a Contact Wallet as payer`() = runBlocking {
+        loaded()
+        viewModel.openSharedExpense(
+            SharedExpenseDraft(
+                date = "2026-12-03", amount = "60.00", description = "Dinner", walletId = 2, categoryId = 7,
+                contactWalletIds = listOf(11, 12), includeMe = true,
+                myShare = "30.00", contactShares = listOf("20.00", "10.00"),
+            ),
+        )
+        assertEquals("60.00", modal.amount)
+        assertEquals("2026-12-03", modal.date)
+        assertEquals("Dinner", modal.description)
+        assertEquals(2, modal.walletId)
+        assertEquals(7, modal.categoryId)
+        assertTrue(split.typed)
+        assertEquals("30.00", split.myTypedShare)
+        assertEquals(listOf(11 to "20.00", 12 to "10.00"), split.people.map { it.wallet.id to it.typedShare })
+        assertEquals(BigDecimal("0.00"), split.leftToAssign)
+
+        viewModel.closeModal()
+        viewModel.openSharedExpense(
+            SharedExpenseDraft(
+                date = "2026-12-03", amount = "20.00", description = null, walletId = null, categoryId = null,
+                contactWalletIds = emptyList(), includeMe = true, paidByWalletId = 14,
+            ),
+        )
+        assertEquals(14, split.payer?.id)
+        assertEquals("20.00", split.ownShare)
+        assertEquals("", modal.amount)
+        assertFalse(split.typed)
+        assertEquals("my first own Wallet waits for switching back to me", 1, modal.walletId)
     }
 }

@@ -131,6 +131,11 @@ interface TransactionGateway {
  * I paid with, `categoryId` my own Share's Category (dropped when I am not
  * included), `contactWalletIds` the people in the form's order — the order
  * the leftover cents of the equal split go in, after me.
+ *
+ * Typed Shares (#91, web #154): `contactShares` non-null, one per
+ * `contactWalletIds` entry, and `myShare` non-null exactly when I am one of
+ * the people. A Contact Wallet that paid (#91): `paidByWalletId`, with
+ * `amount` my own Share and no paying Wallet, people or Shares.
  */
 data class SharedExpenseDraft(
     val date: String,
@@ -140,6 +145,9 @@ data class SharedExpenseDraft(
     val categoryId: Int?,
     val contactWalletIds: List<Int>,
     val includeMe: Boolean,
+    val myShare: String? = null,
+    val contactShares: List<String>? = null,
+    val paidByWalletId: Int? = null,
 )
 
 /**
@@ -345,6 +353,9 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
                 category_id = draft.categoryId.takeIf { draft.includeMe },
                 contact_wallet_ids = draft.contactWalletIds,
                 include_me = draft.includeMe,
+                my_share = draft.myShare,
+                contact_shares = draft.contactShares,
+                paid_by_wallet_id = draft.paidByWalletId,
             ),
         )
     }
