@@ -23,11 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +62,9 @@ import com.budjetame.android.data.transaction.formatLocation
 import com.budjetame.android.data.transaction.mapLink
 import com.budjetame.android.ui.common.AccountLocaleResources
 import com.budjetame.android.ui.common.LocalDisplayLocale
+import com.budjetame.android.ui.common.SelectAction
+import com.budjetame.android.ui.common.SelectField
+import com.budjetame.android.ui.common.SelectOption
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.fieldErrorSupportingText
 import com.budjetame.android.ui.common.localized
@@ -566,7 +565,6 @@ internal fun transactionTypeLabelRes(type: TransactionType): Int = when (type) {
  * never becomes the field's value — picking it reverts the select and opens
  * the create form. An Expense may create a Contact Wallet (consumption the
  * contact paid for); an Income's sentinel locks Contact out (ADR-0017). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SingleWalletField(
     wallets: List<WalletDto>,
@@ -579,57 +577,24 @@ private fun SingleWalletField(
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalDisplayLocale.current
-    // Resolved here: the menu is its own window (ADR-0010).
-    val newWallet = stringResource(R.string.transaction_form_new_wallet)
-    var expanded by remember { mutableStateOf(false) }
     Column(modifier = modifier) {
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { if (enabled) expanded = it },
-        ) {
-            OutlinedTextField(
-                // The selection shows even when the list does not offer it:
-                // a Contact Wallet kept from an Expense switched to Income
-                // stays visible for its Field Error to point at (ADR-0009).
-                value = value?.let { walletOptionLabel(it, locale) } ?: "",
-                onValueChange = {},
-                readOnly = true,
-                enabled = enabled,
-                singleLine = true,
-                label = { Text(stringResource(R.string.transaction_form_wallet)) },
-                placeholder = { Text(stringResource(R.string.transaction_form_wallet_placeholder)) },
-                isError = error != null,
-                supportingText = fieldErrorSupportingText(error),
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                    .testTag("tx-wallet"),
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-            ) {
-                wallets.forEach { wallet ->
-                    DropdownMenuItem(
-                        text = { Text(walletOptionLabel(wallet, locale)) },
-                        onClick = {
-                            onChange(wallet.id)
-                            expanded = false
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text(newWallet) },
-                    onClick = {
-                        // Revert-on-pick: the sentinel never becomes the
-                        // field's value; it only opens the create form.
-                        onAdd()
-                        expanded = false
-                    },
-                )
-            }
-        }
+        SelectField(
+            label = stringResource(R.string.transaction_form_wallet),
+            // The selection shows even when the list does not offer it:
+            // a Contact Wallet kept from an Expense switched to Income
+            // stays visible for its Field Error to point at (ADR-0009).
+            shown = value?.let { walletOptionLabel(it, locale) } ?: "",
+            options = wallets.map { SelectOption(it.id, walletOptionLabel(it, locale)) },
+            onSelect = onChange,
+            enabled = enabled,
+            placeholder = stringResource(R.string.transaction_form_wallet_placeholder),
+            error = error,
+            // Revert-on-pick: the sentinel never becomes the field's value;
+            // it only opens the create form. Resolved here: the menu is its
+            // own window (ADR-0010).
+            action = SelectAction(stringResource(R.string.transaction_form_new_wallet), onAdd),
+            tag = "tx-wallet",
+        )
         Text(
             text = stringResource(
                 if (type == TransactionType.EXPENSE) {
@@ -693,7 +658,6 @@ private fun TransferWalletFields(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WalletSelectField(
     label: String,
@@ -707,52 +671,19 @@ internal fun WalletSelectField(
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalDisplayLocale.current
-    // Resolved here: the menu is its own window (ADR-0010).
-    val newWallet = stringResource(R.string.transaction_form_new_wallet)
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (enabled) expanded = it },
+    SelectField(
+        label = label,
+        shown = value?.let { id -> wallets.find { it.id == id }?.let { walletOptionLabel(it, locale) } } ?: "",
+        options = wallets.map { SelectOption(it.id, walletOptionLabel(it, locale)) },
+        onSelect = onChange,
+        enabled = enabled,
+        placeholder = stringResource(R.string.transaction_form_select),
+        error = error,
+        // Resolved here: the menu is its own window (ADR-0010).
+        action = SelectAction(stringResource(R.string.transaction_form_new_wallet), onAdd),
+        tag = tag,
         modifier = modifier,
-    ) {
-        OutlinedTextField(
-            value = value?.let { id -> wallets.find { it.id == id }?.let { walletOptionLabel(it, locale) } } ?: "",
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            singleLine = true,
-            label = { Text(label) },
-            placeholder = { Text(stringResource(R.string.transaction_form_select)) },
-            isError = error != null,
-            supportingText = fieldErrorSupportingText(error),
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .testTag(tag),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            wallets.forEach { wallet ->
-                DropdownMenuItem(
-                    text = { Text(walletOptionLabel(wallet, locale)) },
-                    onClick = {
-                        onChange(wallet.id)
-                        expanded = false
-                    },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(newWallet) },
-                onClick = {
-                    onAdd()
-                    expanded = false
-                },
-            )
-        }
-    }
+    )
 }
 
 /** The Category select an Expense/Income carries (Transfers never do), with
@@ -760,7 +691,6 @@ internal fun WalletSelectField(
  * None, and never becomes the field's value — picking it opens the create
  * form locked to this field's type. The select stays live while editing,
  * like the web app's. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CategoryField(
     categories: List<CategoryDto>,
@@ -771,57 +701,17 @@ internal fun CategoryField(
     label: String = stringResource(R.string.transaction_form_category),
     noneLabel: String = stringResource(R.string.transaction_form_none),
 ) {
-    // Resolved here: the menu is its own window (ADR-0010).
-    val none = noneLabel
-    val newCategory = stringResource(R.string.transaction_form_new_category)
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
+    val options = categories.map { SelectOption<Int?>(it.id, categoryFilterLabel(it.name, it.icon)) }
+    SelectField(
+        label = label,
+        shown = options.find { it.value == value && value != null }?.label ?: noneLabel,
+        options = listOf(SelectOption<Int?>(null, noneLabel)) + options,
+        onSelect = onChange,
+        // Resolved here: the menu is its own window (ADR-0010).
+        action = SelectAction(stringResource(R.string.transaction_form_new_category), onAdd),
+        tag = "tx-category",
         modifier = modifier,
-    ) {
-        OutlinedTextField(
-            value = value?.let { id -> categories.find { it.id == id } }
-                ?.let { categoryFilterLabel(it.name, it.icon) } ?: none,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .testTag("tx-category"),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            DropdownMenuItem(
-                text = { Text(none) },
-                onClick = {
-                    onChange(null)
-                    expanded = false
-                },
-            )
-            categories.forEach { category ->
-                DropdownMenuItem(
-                    text = { Text(categoryFilterLabel(category.name, category.icon)) },
-                    onClick = {
-                        onChange(category.id)
-                        expanded = false
-                    },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(newCategory) },
-                onClick = {
-                    onAdd()
-                    expanded = false
-                },
-            )
-        }
-    }
+    )
 }
 
 /**
@@ -838,7 +728,6 @@ internal fun CategoryField(
  * is a definition to pick or a link to drop — an empty picker with nothing
  * but None would be noise.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecurringCostField(
     costs: List<RecurringCostDto>,
@@ -848,57 +737,15 @@ private fun RecurringCostField(
     modifier: Modifier = Modifier,
 ) {
     if (costs.isEmpty() && value == null) return
-    // Resolved here: the menu is its own window (ADR-0010).
-    val none = stringResource(R.string.transaction_form_none)
-    var expanded by remember { mutableStateOf(false) }
-    Column(modifier = modifier) {
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = it },
-        ) {
-            OutlinedTextField(
-                value = value?.let { id -> costs.find { it.id == id }?.name } ?: none,
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                label = { Text(stringResource(R.string.transaction_form_recurring_cost)) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                    .testTag("tx-recurring-cost"),
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-            ) {
-                DropdownMenuItem(
-                    text = { Text(none) },
-                    onClick = {
-                        onChange(null)
-                        expanded = false
-                    },
-                )
-                costs.forEach { cost ->
-                    DropdownMenuItem(
-                        text = { Text(cost.name) },
-                        onClick = {
-                            onChange(cost.id)
-                            expanded = false
-                        },
-                    )
-                }
-            }
-        }
-        if (value != null && occurrenceDate != null) {
-            Text(
-                text = stringResource(R.string.transaction_form_pays_occurrence, occurrenceDate),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
+    RecurringLinkField(
+        label = stringResource(R.string.transaction_form_recurring_cost),
+        definitions = costs.map { SelectOption<Int?>(it.id, it.name) },
+        value = value,
+        occurrenceDate = occurrenceDate,
+        onChange = onChange,
+        tag = "tx-recurring-cost",
+        modifier = modifier,
+    )
 }
 
 /**
@@ -915,7 +762,6 @@ private fun RecurringCostField(
  * save). The field is hidden until there is a definition to pick or a link
  * to drop — an empty picker with nothing but None would be noise.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecurringIncomeField(
     incomes: List<RecurringIncomeDto>,
@@ -925,48 +771,39 @@ private fun RecurringIncomeField(
     modifier: Modifier = Modifier,
 ) {
     if (incomes.isEmpty() && value == null) return
+    RecurringLinkField(
+        label = stringResource(R.string.transaction_form_recurring_income),
+        definitions = incomes.map { SelectOption<Int?>(it.id, it.name) },
+        value = value,
+        occurrenceDate = occurrenceDate,
+        onChange = onChange,
+        tag = "tx-recurring-income",
+        modifier = modifier,
+    )
+}
+
+/** A Recurring link select — None first, then the definitions — and the
+ * Occurrence a picked link pays, under it. */
+@Composable
+private fun RecurringLinkField(
+    label: String,
+    definitions: List<SelectOption<Int?>>,
+    value: Int?,
+    occurrenceDate: String?,
+    onChange: (Int?) -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
     // Resolved here: the menu is its own window (ADR-0010).
     val none = stringResource(R.string.transaction_form_none)
-    var expanded by remember { mutableStateOf(false) }
     Column(modifier = modifier) {
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = it },
-        ) {
-            OutlinedTextField(
-                value = value?.let { id -> incomes.find { it.id == id }?.name } ?: none,
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                label = { Text(stringResource(R.string.transaction_form_recurring_income)) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                    .testTag("tx-recurring-income"),
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-            ) {
-                DropdownMenuItem(
-                    text = { Text(none) },
-                    onClick = {
-                        onChange(null)
-                        expanded = false
-                    },
-                )
-                incomes.forEach { income ->
-                    DropdownMenuItem(
-                        text = { Text(income.name) },
-                        onClick = {
-                            onChange(income.id)
-                            expanded = false
-                        },
-                    )
-                }
-            }
-        }
+        SelectField(
+            label = label,
+            shown = definitions.find { it.value == value && value != null }?.label ?: none,
+            options = listOf(SelectOption<Int?>(null, none)) + definitions,
+            onSelect = onChange,
+            tag = tag,
+        )
         if (value != null && occurrenceDate != null) {
             Text(
                 text = stringResource(R.string.transaction_form_pays_occurrence, occurrenceDate),

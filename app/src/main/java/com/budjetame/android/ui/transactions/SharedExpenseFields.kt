@@ -14,16 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.RadioButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -55,6 +46,8 @@ import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.ui.common.LocalDisplayLocale
+import com.budjetame.android.ui.common.SelectField
+import com.budjetame.android.ui.common.SelectOption
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.resolve
 import com.budjetame.android.ui.common.fieldErrorSupportingText
@@ -379,44 +372,18 @@ private fun ShareModeField(typed: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 /** "Paid by": Me first, then my active Contact Wallets. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PayerField(sharedExpense: SharedExpenseView, onChange: (Int?) -> Unit, modifier: Modifier = Modifier) {
     // Resolved here: the menu is its own window (ADR-0010).
     val me = stringResource(R.string.shared_expense_form_me)
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
-            value = sharedExpense.payer?.name ?: me,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text(stringResource(R.string.shared_expense_form_payer)) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .testTag("split-payer"),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(me) },
-                onClick = {
-                    onChange(null)
-                    expanded = false
-                },
-            )
-            sharedExpense.payers.forEach { wallet ->
-                DropdownMenuItem(
-                    text = { Text(wallet.name) },
-                    onClick = {
-                        onChange(wallet.id)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
+    SelectField(
+        label = stringResource(R.string.shared_expense_form_payer),
+        shown = sharedExpense.payer?.name ?: me,
+        options = listOf(SelectOption<Int?>(null, me)) + sharedExpense.payers.map { SelectOption<Int?>(it.id, it.name) },
+        onSelect = onChange,
+        tag = "split-payer",
+        modifier = modifier,
+    )
 }
 
 @Composable

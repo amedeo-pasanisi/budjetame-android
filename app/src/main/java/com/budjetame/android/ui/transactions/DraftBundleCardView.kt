@@ -10,22 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,8 +33,9 @@ import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.ui.common.LocalDisplayLocale
+import com.budjetame.android.ui.common.SelectField
+import com.budjetame.android.ui.common.SelectOption
 import com.budjetame.android.ui.common.UiText
-import com.budjetame.android.ui.common.fieldErrorSupportingText
 import com.budjetame.android.ui.common.resolve
 import com.budjetame.android.ui.theme.Red600
 import com.budjetame.android.ui.theme.Slate500
@@ -249,8 +240,7 @@ private fun LineText(text: String) {
 }
 
 /** A card picker: [none] is the empty choice — offered as an option only
- * when [offerNone] (Uncategorized), else just the placeholder text. */
-@OptIn(ExperimentalMaterial3Api::class)
+ * when [offerNone] (Uncategorized), else just the text of an empty field. */
 @Composable
 private fun BundleSelect(
     label: String,
@@ -262,34 +252,13 @@ private fun BundleSelect(
     onSelect: (Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
-            value = options.find { it.first == selected }?.second ?: none,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            isError = error != null,
-            supportingText = fieldErrorSupportingText(error),
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            if (offerNone) {
-                DropdownMenuItem(text = { Text(none) }, onClick = {
-                    onSelect(null)
-                    expanded = false
-                })
-            }
-            options.forEach { (id, name) ->
-                DropdownMenuItem(text = { Text(name) }, onClick = {
-                    onSelect(id)
-                    expanded = false
-                })
-            }
-        }
-    }
+    val choices = options.map { (id, name) -> SelectOption<Int?>(id, name) }
+    SelectField(
+        label = label,
+        shown = options.find { it.first == selected }?.second ?: none,
+        options = if (offerNone) listOf(SelectOption<Int?>(null, none)) + choices else choices,
+        onSelect = onSelect,
+        error = error,
+        modifier = modifier,
+    )
 }
