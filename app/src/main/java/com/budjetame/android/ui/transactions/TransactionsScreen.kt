@@ -1279,6 +1279,19 @@ private fun TransactionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // The one fact of the other person's ledger I may see
+                // (issue #93, web #156): their side pending or Approved,
+                // or that this is my Approved mirror of theirs.
+                mirrorSideLine(transaction)?.let { line ->
+                    Text(
+                        text = line.resolve(),
+                        fontSize = 12.sp,
+                        color = MIRROR_INDIGO,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("tx-mirror-${transaction.id}"),
+                    )
+                }
             }
             Text(
                 text = signedAmount(transaction, locale),

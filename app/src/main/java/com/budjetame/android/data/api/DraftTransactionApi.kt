@@ -28,6 +28,17 @@ data class DraftTransactionDto(
     val recurring_income_id: Int? = null,
     val description: String? = null,
     val created_at: String,
+    /** Mirroring (web #156; values and readers in Mirroring.kt). */
+    val origin: String = DraftOrigin.ASSISTANT,
+    val purpose: String = DraftPurpose.NEW,
+    /** Opaque: group by it, never parse it. */
+    val bundle_key: String? = null,
+    val bundle_kind: String? = null,
+    /** A mirrored Draft's author: the name I know the other person by. */
+    val entered_by: String? = null,
+    /** `source_wallet_id` / `destination_wallet_id`: the Transfer leg of a
+     * mirrored Draft left for a Wallet of my own; null otherwise. */
+    val own_wallet_field: String? = null,
 )
 
 /**
