@@ -5,6 +5,7 @@
      English in code. -->
 <resources>
     <string name="maps_search_place">Search for a place…</string>
+    <string name="maps_search_failed">Place search failed: %1$s</string>
     <string name="maps_loading_google">Loading Google Map…</string>
     <!-- %1$s is one of the maps_reason_* sentences, or the SDK's own text. -->
     <string name="maps_google_load_failed">Google Maps failed to load: %1$s You can switch the picker back to the free Leaflet map with MAP_PROVIDER=leaflet.</string>

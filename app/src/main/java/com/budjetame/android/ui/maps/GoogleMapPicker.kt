@@ -40,6 +40,7 @@ import com.google.android.libraries.places.api.Places
 import com.google.android.libraries.places.api.model.Place as GooglePlace
 import com.google.android.libraries.places.api.net.PlacesClient
 import com.google.android.libraries.places.widget.Autocomplete
+import com.google.android.libraries.places.widget.AutocompleteActivity
 import com.google.android.libraries.places.widget.model.AutocompleteActivityMode
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -67,6 +68,9 @@ fun GoogleMapPicker(
     // The failure's reason sentence; the full message is resolved at render
     // time, in the Account Locale (ADR-0010).
     var loadError by remember { mutableStateOf<UiText?>(null) }
+    // Why the last place search failed, as Google said it: the autocomplete
+    // screen itself only says the results could not load.
+    var searchError by remember { mutableStateOf<String?>(null) }
 
     // Places.initialize is process-global and throws on a bad key; the
     // facade has already validated the key's presence, so a failure here is
@@ -74,9 +78,12 @@ fun GoogleMapPicker(
     // The app is single-locale (like its currency and timezone): place names
     // come back in Italian regardless of the device's language, so the
     // initialization asks for it explicitly — the web's language=it.
+    // Places API (New): the legacy Places API refused the Android key's
+    // searches ("Impossibile caricare i risultati di ricerca"), while the
+    // key is authorized for Places API (New).
     val placesInitialized = remember(apiKey) {
         runCatching {
-            Places.initialize(context.applicationContext, apiKey, Locale.ITALY)
+            Places.initializeWithNewPlacesApiEnabled(context.applicationContext, apiKey, Locale.ITALY)
         }.isSuccess
     }
     val placesClient: PlacesClient? = remember(placesInitialized) {
@@ -86,7 +93,13 @@ fun GoogleMapPicker(
     val autocompleteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        if (result.resultCode == AutocompleteActivity.RESULT_ERROR) {
+            val status = result.data?.let { runCatching { Autocomplete.getStatusFromIntent(it) }.getOrNull() }
+            searchError = status?.statusMessage ?: status?.toString() ?: ""
+            return@rememberLauncherForActivityResult
+        }
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        searchError = null
         val intent = result.data ?: return@rememberLauncherForActivityResult
         val picked = runCatching { Autocomplete.getPlaceFromIntent(intent) }.getOrNull()
             ?: return@rememberLauncherForActivityResult
@@ -131,6 +144,14 @@ fun GoogleMapPicker(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(stringResource(R.string.maps_search_place))
+        }
+        searchError?.let { reason ->
+            Text(
+                text = stringResource(R.string.maps_search_failed, reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
 
         val mapView = remember(context) {
