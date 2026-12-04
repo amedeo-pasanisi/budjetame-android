@@ -76,6 +76,12 @@ data class TransactionDto(
     val place_id: String? = null,
     val warning: Boolean = false,
     val created_at: String,
+    /** Mirroring (web #156; values and readers in Mirroring.kt): which half
+     * of a live mirrored pair this is, and the other side's state. */
+    val mirror_role: String? = null,
+    val mirror_state: String? = null,
+    /** Opaque pair key, kept only to send back on Undo (web #158). */
+    val mirror_key: String? = null,
 )
 
 /**

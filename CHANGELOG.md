@@ -11,6 +11,10 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **Drafts** — what the other person of a Contact link records on their linked Contact Wallet reaches you as a mirrored draft, pinned above the ledger with the Assistant's, as on the web app. It says who recorded it ("Chicca recorded this with you") and has Approve and Edit but no Discard ("No Discard. Wrong? Talk to Chicca: only they can correct or delete it."), so the Discard the server refused is gone. Its form keeps the type, amount, date and your Contact Wallet for them locked and asks only for the Wallet of your own; a refused one-tap Approve opens that form with the rule in words, or "Choose which of your wallets this moves, then save.". Your own Transactions on a linked Contact Wallet say "Their side: pending" or "Their side: approved", in the ledger row and in the form, and your Approved half reads "Mirror of their transaction". A mirrored draft counts toward no Balance, Budget or dashboard figure and is in no Export. Mirrored drafts arrive even when the link was made on the web (#93, web #156).
+
 ### Fixed
 
 - **Transactions and Drafts** — every ledger rule the server refuses is now said in words, in English and Italian, with the web app's wording, instead of a generic "Check the fields and try again.". The server names each refused rule by a code (a Category of the wrong type, a frozen Wallet, a draft that came from another person and cannot be discarded, a draft that is part of a shared expense, shares that do not add up to the amount, an invitation or a Contact link that cannot be made, …), and the form banner, the Drafts message and the Undo snackbar say that rule, with its amounts filled in. A rule this version of the app does not know yet shows the server's own message. Refusing to discard a draft now says why instead of "Could not discard the draft." (#89, web #152).

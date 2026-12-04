@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -31,6 +32,7 @@ import com.budjetame.android.R
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.WalletDto
+import com.budjetame.android.data.api.offersDiscard
 import com.budjetame.android.ui.common.LocalDisplayLocale
 import com.budjetame.android.ui.common.resolve
 import com.budjetame.android.ui.theme.Red600
@@ -45,13 +47,15 @@ private val INDIGO_700 = Color(0xFF4338CA)
 private val INDIGO_900 = Color(0xFF312E81)
 private val AMBER_100 = Color(0xFFFEF3C7)
 private val AMBER_800 = Color(0xFF92400E)
+private val SLATE_100 = Color(0xFFF1F5F9)
 
 /**
  * The pinned Drafts block (ADR-0036 in the web repo, ticket #67): the
  * Account's Draft Transactions above the ledger, one row per Draft with the
  * same columns as a Transaction row — title, date · wallet, amount — and
  * each missing field visibly marked. Three actions per row: Approve, Edit,
- * Discard. The block only reports the taps; the ViewModel owns the calls
+ * Discard — no Discard on a mirrored Draft, which says who recorded it
+ * instead (issue #93). The block only reports the taps; the ViewModel owns the calls
  * and the form. Rendered only when there is at least one Draft.
  */
 @Composable
@@ -166,13 +170,33 @@ private fun DraftRow(
                     contentPadding = ACTION_PADDING,
                     modifier = Modifier.height(32.dp),
                 ) { Text(stringResource(R.string.common_edit), fontSize = 12.sp) }
-                OutlinedButton(
-                    onClick = onDiscard,
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = ACTION_PADDING,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Red600),
-                    modifier = Modifier.height(32.dp),
-                ) { Text(stringResource(R.string.drafts_discard), fontSize = 12.sp) }
+                // Only what the Account's own Assistant wrote can be
+                // Discarded; a mirrored Draft has no Discard (issue #93).
+                if (draft.offersDiscard) {
+                    OutlinedButton(
+                        onClick = onDiscard,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = ACTION_PADDING,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Red600),
+                        modifier = Modifier.height(32.dp),
+                    ) { Text(stringResource(R.string.drafts_discard), fontSize = 12.sp) }
+                }
+            }
+            // Who recorded a mirrored Draft, and why it has no Discard.
+            mirroredDraftAuthorLine(draft)?.let { author ->
+                HorizontalDivider(modifier = Modifier.padding(top = 8.dp), color = SLATE_100)
+                Text(
+                    text = author.resolve(),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .testTag("draft-mirror-${draft.id}"),
+                )
+                mirroredDraftNoDiscardLine(draft)?.let { hint ->
+                    Text(text = hint.resolve(), fontSize = 12.sp, color = Slate500, modifier = Modifier.padding(top = 2.dp))
+                }
             }
         }
     }

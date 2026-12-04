@@ -52,8 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.budjetame.android.R
 import com.budjetame.android.data.api.CategoryDto
+import com.budjetame.android.data.api.MirrorOwnLeg
 import com.budjetame.android.data.api.RecurringCostDto
 import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.TransactionType
@@ -254,11 +256,27 @@ internal fun TransactionForm(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
     ) {
+        // A mirrored Draft (issue #93, web #156) keeps its type, amount, date
+        // and the other person's Contact Wallet: only the leg named by
+        // `own_wallet_field` stays open.
+        val fixed = modal.fixedByMirror
         TypeSelector(
             selected = modal.type,
-            enabled = !editing,
+            enabled = !editing && !fixed,
             onSelect = onTypeChange,
         )
+
+        // The other side of an edited mirrored Transaction (issue #93).
+        modal.mirrorSide?.let { side ->
+            Text(
+                text = mirrorSideText(side).resolve(),
+                fontSize = 12.sp,
+                color = MIRROR_INDIGO,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .testTag("tx-form-mirror"),
+            )
+        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -272,6 +290,7 @@ internal fun TransactionForm(
                 placeholder = { Text(stringResource(R.string.transaction_form_amount_placeholder)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
+                enabled = !fixed,
                 isError = amountError != null,
                 supportingText = fieldErrorSupportingText(amountError),
                 modifier = Modifier
@@ -281,6 +300,7 @@ internal fun TransactionForm(
             FormDateField(
                 value = modal.date,
                 error = modal.fieldErrors[TransactionFields.DATE],
+                enabled = !fixed,
                 onSelect = onDateChange,
                 modifier = Modifier.weight(1f),
             )
@@ -293,7 +313,8 @@ internal fun TransactionForm(
                 destinationWalletId = modal.destinationWalletId,
                 sourceError = modal.fieldErrors[TransactionFields.SOURCE],
                 destinationError = modal.fieldErrors[TransactionFields.DESTINATION],
-                enabled = !editing,
+                sourceEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.SOURCE),
+                destinationEnabled = !editing && (!fixed || modal.mirrorOwnLeg == MirrorOwnLeg.DESTINATION),
                 onSourceChange = onSourceWalletChange,
                 onDestinationChange = onDestinationWalletChange,
                 onAddWallet = onAddWallet,
@@ -309,7 +330,7 @@ internal fun TransactionForm(
                 type = modal.type,
                 value = modal.walletId?.let { id -> wallets.find { it.id == id } },
                 error = modal.fieldErrors[TransactionFields.WALLET],
-                enabled = !editing,
+                enabled = !editing && !fixed,
                 onChange = onWalletChange,
                 onAdd = { onAddWallet(WalletFieldTarget.WALLET) },
                 modifier = Modifier.padding(top = 12.dp),
@@ -551,7 +572,8 @@ private fun TransferWalletFields(
     destinationWalletId: Int?,
     sourceError: UiText?,
     destinationError: UiText?,
-    enabled: Boolean,
+    sourceEnabled: Boolean,
+    destinationEnabled: Boolean,
     onSourceChange: (Int) -> Unit,
     onDestinationChange: (Int) -> Unit,
     onAddWallet: (WalletFieldTarget) -> Unit,
@@ -566,7 +588,7 @@ private fun TransferWalletFields(
             wallets = wallets,
             value = sourceWalletId,
             error = sourceError,
-            enabled = enabled,
+            enabled = sourceEnabled,
             onChange = onSourceChange,
             onAdd = { onAddWallet(WalletFieldTarget.SOURCE) },
             tag = "tx-source",
@@ -577,7 +599,7 @@ private fun TransferWalletFields(
             wallets = wallets,
             value = destinationWalletId,
             error = destinationError,
-            enabled = enabled,
+            enabled = destinationEnabled,
             onChange = onDestinationChange,
             onAdd = { onAddWallet(WalletFieldTarget.DESTINATION) },
             tag = "tx-destination",
@@ -1105,6 +1127,7 @@ private fun FormDateField(
     error: UiText?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     var pickerOpen by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
@@ -1143,7 +1166,7 @@ private fun FormDateField(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clickable { pickerOpen = true },
+                .clickable(enabled = enabled) { pickerOpen = true },
         )
     }
 
