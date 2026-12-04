@@ -32,6 +32,10 @@ _Avoid_: account, bank account
 A Wallet that represents a person or organization whose debts with the user are tracked (e.g. "Marco"). A positive balance means they owe you; a negative one means you owe them. Money moves in and out via Transfers, and an Expense on it records consumption the contact paid for.
 _Avoid_: third-party account, friends account, IOU
 
+**Contact link**:
+The tie between two Contact Wallets of two different Accounts, each standing for the other person. It is made through an invitation link created from a Contact Wallet, on which the inviter types the name they go by; the Account that opens it picks or creates the Contact Wallet that stands for the inviter. A Contact Wallet carries at most one. While it holds, what either Account records on its Contact Wallet is mirrored to the other. Either side can cut it, and each keeps its Wallets and Transactions. On the phone the invitation link is created, copied, shared and revoked from the Contact Wallet's modal; whoever opens it accepts it in the browser, on the web.
+_Avoid_: group, member, friend, connection, sync
+
 **Transaction**:
 A dated money movement recorded on one or two Wallets. Types: Expense, Income, Transfer, Opening Balance.
 _Avoid_: entry, movement, operation, record
@@ -242,6 +246,7 @@ _Avoid_: language setting, regional format, i18n setting
 - Imports never set the link.
 - An Export never carries the link either: an exported row has no Recurring link and no Place — coordinates only — and Opening Balance Transactions are not exported.
 - All data is scoped to its owning Account; foreign data gets a 403.
+- What another Account does shows up in an open app at once, without a refresh: a Draft Transaction that arrives, changes or goes, a Contact link made or cut, a side turning Approved. The app is only told that something changed, never what; it then reads its own data as usual. An app in the background or closed learns nothing until it is back in the foreground, and nothing is ever notified (ADR-0012).
 - The Assistant never creates, edits or deletes a Transaction, a Wallet or a Category; it is given only the Account's Wallet, Category and Recurring names and writes only Draft Transactions. It corrects or discards only the Draft Transactions of the open conversation, which no client or server stores.
 - The Assistant is bounded per Account on the server (ADR-0035): 30 turns per hour (the next is a 429 naming the wait), 8 tool steps per turn (then the model is asked for its answer with no further tools) and 30 seconds per turn (then the reply says the Assistant gave up). A provider that rejects the Assistant Key gets one reply pointing at Assistant Settings and no retry; a busy provider (429/503, or Anthropic's 529) is retried once after the delay it announced when that fits the turn, otherwise the reply names the seconds to wait; a model that never calls a tool gets the reply that it cannot drive the Assistant and writes no Draft. These replies are in the Locale and are ordinary assistant lines of a 200 turn.
 

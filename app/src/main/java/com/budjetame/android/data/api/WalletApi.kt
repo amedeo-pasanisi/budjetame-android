@@ -28,6 +28,27 @@ data class WalletDto(
     val balance: String,
     val frozen: Boolean,
     val created_at: String,
+    /** True while a Contact link ties this Contact Wallet to the one the
+     * other person keeps for me (issue #92, web ADR-0040). */
+    val linked: Boolean = false,
+    /** The other person's name on a linked Wallet: the inviter sees its own
+     * Contact Wallet's name, the opener the name typed on the invitation. */
+    val linked_name: String? = null,
+    /** The pending invitation of an unlinked Contact Wallet, if any. */
+    val invitation: InvitationDto? = null,
+)
+
+/** A pending invitation: its token (the link carries it) and the name I go
+ * by, typed when creating it (issue #92). */
+@Serializable
+data class InvitationDto(
+    val token: String,
+    val inviter_name: String,
+)
+
+@Serializable
+data class InvitationCreateRequest(
+    val name: String,
 )
 
 @Serializable
@@ -84,4 +105,18 @@ interface WalletApi {
      * still frozen. 409 when its name was taken in the meantime. */
     @POST("wallets/undo")
     suspend fun undo(@Body body: WalletDto): WalletDto
+
+    /** Create an invitation on a Contact Wallet, replacing a pending one
+     * (issue #92). 201 with the Wallet carrying it; 422 `contact_link.*`. */
+    @POST("wallets/{id}/invitation")
+    suspend fun createInvitation(@Path("id") id: Int, @Body body: InvitationCreateRequest): WalletDto
+
+    /** Revoke the pending invitation (idempotent); answers the Wallet. */
+    @DELETE("wallets/{id}/invitation")
+    suspend fun revokeInvitation(@Path("id") id: Int): WalletDto
+
+    /** Cut the Contact link (idempotent): both sides keep their Wallets and
+     * Transactions. Answers the Wallet, unlinked. */
+    @DELETE("wallets/{id}/link")
+    suspend fun cutLink(@Path("id") id: Int): WalletDto
 }
