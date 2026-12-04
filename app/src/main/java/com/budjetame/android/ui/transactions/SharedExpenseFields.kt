@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.RadioButton
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -386,11 +388,14 @@ private fun PayerField(sharedExpense: SharedExpenseView, onChange: (Int?) -> Uni
 }
 
 @Composable
-private fun ShareText(share: BigDecimal) {
+private fun ShareText(
+    share: BigDecimal,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     Text(
         text = Money.formatEuros(share.toPlainString(), LocalDisplayLocale.current),
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = color,
     )
 }
 
@@ -406,7 +411,9 @@ private fun PersonChip(person: SharedExpensePerson, onRemove: () -> Unit) {
             Text(person.wallet.name, style = MaterialTheme.typography.bodySmall)
             person.share?.let {
                 Text(" · ", style = MaterialTheme.typography.bodySmall)
-                ShareText(it)
+                // The chip's own content color (white on indigo), never the
+                // page's grey: onSurfaceVariant is unreadable on the chip.
+                ShareText(it, color = LocalContentColor.current)
             }
             IconButton(onClick = onRemove, modifier = Modifier.semantics { contentDescription = removeLabel }) {
                 Icon(Icons.Filled.Close, contentDescription = null)
