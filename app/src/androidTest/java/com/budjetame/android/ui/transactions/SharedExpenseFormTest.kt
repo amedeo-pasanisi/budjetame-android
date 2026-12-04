@@ -56,9 +56,39 @@ class SharedExpenseFormTest {
                 splitActions = SplitActions(
                     onToggle = { modal = modal.copy(split = if (modal.split == null) SplitState() else null) },
                     onAdd = { id -> modal = modal.copy(split = modal.split?.let { it.copy(contactIds = it.contactIds + id) }) },
+                    onTypedChange = { typed -> modal = modal.copy(split = modal.split?.copy(typed = typed)) },
                 ),
             )
         }
+    }
+
+    @Test
+    fun by_amount_shows_a_share_input_per_person_and_mine() {
+        setForm(
+            TransactionsViewModel.ModalState(
+                walletId = 1, date = "2026-12-04", split = SplitState(contactIds = setOf(11)),
+            ),
+        )
+
+        composeRule.onNodeWithTag("split-mode-typed").performClick()
+
+        composeRule.onNodeWithTag("split-share-me").assertIsDisplayed()
+        composeRule.onNodeWithTag("split-share-11").assertIsDisplayed()
+        composeRule.onNodeWithTag("split-me").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_contact_that_paid_shows_no_people_and_no_paying_wallet() {
+        setForm(
+            TransactionsViewModel.ModalState(
+                walletId = 1, date = "2026-12-04", split = SplitState(contactIds = setOf(11), payerId = 11),
+            ),
+        )
+
+        composeRule.onNodeWithTag("split-payer").assertIsDisplayed()
+        composeRule.onNodeWithTag("split-wallet").assertDoesNotExist()
+        composeRule.onNodeWithTag("split-search").assertDoesNotExist()
+        composeRule.onNodeWithTag("split-person-11").assertDoesNotExist()
     }
 
     @Test

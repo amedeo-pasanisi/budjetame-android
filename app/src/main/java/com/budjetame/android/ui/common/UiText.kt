@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalResources
+import com.budjetame.android.util.Money
 
 /**
  * User-visible text produced outside a composable (ADR-0010): a ViewModel's
@@ -33,6 +34,11 @@ sealed interface UiText {
      * all: a server message, a user-entered name, a formatted amount. */
     data class Raw(val text: String) : UiText
 
+    /** An amount ("55.00") shown as euros in the Locale it is resolved in
+     * (Money.formatEuros), for a sentence a ViewModel builds before the
+     * Locale is known — "The shares add up to €55.00, not €60.00." */
+    data class Euros(val amount: String) : UiText
+
     companion object {
         /** A `<string>` resource with positional [args]: `UiText.of(R.string.x, name)`. */
         fun of(@StringRes id: Int, vararg args: Any): UiText = Res(id, args.toList())
@@ -49,6 +55,7 @@ fun UiText.resolve(resources: Resources): String = when (this) {
     }
     is UiText.Plural -> resources.getQuantityString(id, count, *resolveArgs(args, resources))
     is UiText.Raw -> text
+    is UiText.Euros -> Money.formatEuros(amount, resources.configuration.locales[0])
 }
 
 /** [UiText] in the Account's Locale (the [AccountLocaleResources] in scope). */

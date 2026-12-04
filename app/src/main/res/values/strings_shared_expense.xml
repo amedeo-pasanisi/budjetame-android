@@ -21,4 +21,17 @@
     <string name="field_error_shared_expense_too_small">The amount is too small to give everyone a cent.</string>
     <string name="field_error_shared_expense_contacts">Add at least one contact.</string>
     <string name="errors_shared_expense_save">Could not save the shared expense.</string>
+    <!-- Typed Shares and a Contact Wallet that paid (issue #91, web #154). -->
+    <string name="shared_expense_form_payer">Paid by</string>
+    <string name="shared_expense_form_split">Split</string>
+    <string name="shared_expense_form_split_equal">Equally</string>
+    <string name="shared_expense_form_split_typed">By amount</string>
+    <string name="shared_expense_form_people_hint_typed">Type the share of each person added, and yours if it was also for you.</string>
+    <string name="shared_expense_form_share">Share of %1$s</string>
+    <string name="shared_expense_form_share_me">Your share</string>
+    <string name="shared_expense_form_shares_left">Left to assign: %1$s</string>
+    <string name="shared_expense_form_my_share">Your share (€)</string>
+    <string name="shared_expense_form_hint_contact_paid">Save writes one expense of your share on %1$s\'s wallet.</string>
+    <string name="field_error_shared_expense_share_invalid">Each share must be an amount above zero.</string>
+    <string name="field_error_shared_expense_shares_sum">The shares add up to %1$s, not %2$s.</string>
 </resources>

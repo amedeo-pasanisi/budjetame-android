@@ -841,6 +841,69 @@ class TransactionsViewModel(
 
     fun onSplitRemove(contactId: Int) = updateSplit { it.copy(contactIds = it.contactIds - contactId) }
 
+    /** "Split": Equally (false) or By amount (true); the typed Shares and
+     * the Me box are both kept across the switch (issue #91). */
+    fun onSplitTypedChange(typed: Boolean) = updateSplit { it.copy(typed = typed) }
+
+    /** A Share typed By amount: [contactId] null = mine, which also says
+     * whether I am one of the people (filled in = I am). */
+    fun onSplitShareChange(contactId: Int?, value: String) = updateSplit { split ->
+        if (contactId == null) {
+            split.copy(myTypedShare = value)
+        } else {
+            split.copy(typedShares = split.typedShares + (contactId to value))
+        }
+    }
+
+    /** "Paid by": null = me, else one of my active Contact Wallets — then
+     * the form asks only my own Share and its Category. Everything else
+     * stays as it was left, for switching back. */
+    fun onSplitPayerChange(payerId: Int?) {
+        if (payerId != null && splitContacts(_uiState.value.wallets).none { it.id == payerId }) return
+        updateSplit { it.copy(payerId = payerId) }
+    }
+
+    /** My own Share while a Contact Wallet paid ("Your share (€)"). */
+    fun onSplitOwnShareChange(value: String) = updateSplit { it.copy(ownShare = value) }
+
+    /**
+     * Open the create form with "Split with others" on, pre-filled from
+     * [start] (#98: the Assistant's Shared Expense bundle opens this form
+     * after a refusal): typed Shares when `contactShares` is given, else the
+     * equal split; a `paidByWalletId` makes that Contact Wallet the payer
+     * with `amount` as my own Share. Inactive Wallets are left out — the
+     * paying Wallet falls back to my first own one.
+     */
+    fun openSharedExpense(start: SharedExpenseDraft) {
+        openCreate()
+        val wallets = _uiState.value.wallets
+        val own = payingWallets(wallets)
+        val contacts = splitContacts(wallets).map { it.id }.toSet()
+        val people = start.contactWalletIds.filter { it in contacts }
+        val contactPaid = start.paidByWalletId?.takeIf { it in contacts }
+        val typedShares = start.contactShares?.let { shares ->
+            start.contactWalletIds.zip(shares).filter { (id, _) -> id in contacts }.toMap()
+        }
+        updateModal { modal ->
+            modal.copy(
+                amount = if (contactPaid != null) "" else start.amount,
+                date = start.date.ifBlank { modal.date },
+                description = start.description.orEmpty(),
+                walletId = start.walletId?.takeIf { id -> own.any { it.id == id } } ?: own.firstOrNull()?.id,
+                categoryId = start.categoryId,
+                split = SplitState(
+                    includeMe = start.includeMe,
+                    contactIds = people.toSet(),
+                    typed = typedShares != null,
+                    myTypedShare = start.myShare.orEmpty(),
+                    typedShares = typedShares.orEmpty(),
+                    payerId = contactPaid,
+                    ownShare = if (contactPaid != null) start.amount else "",
+                ),
+            )
+        }
+    }
+
     private fun updateSplit(transform: (SplitState) -> SplitState) = updateModal { modal ->
         modal.split?.let { modal.copy(split = transform(it), error = null) } ?: modal
     }
@@ -1506,17 +1569,7 @@ class TransactionsViewModel(
      * data version bump (ADR-0002); a refused rule is said by its code
      * (#89) in the form banner. */
     private fun createSharedExpense(modal: ModalState, split: SplitState) {
-        val wallets = _uiState.value.wallets
-        val draft = SharedExpenseDraft(
-            date = modal.date,
-            amount = parseAmountInput(modal.amount)!!.toPlainString(),
-            description = modal.description.trim().ifEmpty { null },
-            walletId = modal.walletId,
-            categoryId = modal.categoryId,
-            // The form's order — wallet order — is the leftover cents' order.
-            contactWalletIds = splitContacts(wallets).map { it.id }.filter { it in split.contactIds },
-            includeMe = split.includeMe,
-        )
+        val draft = sharedExpenseDraftOf(modal, split, _uiState.value.wallets)
         viewModelScope.launch {
             updateModal { it.copy(submitting = true, error = null) }
             try {

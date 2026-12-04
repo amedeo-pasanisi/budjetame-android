@@ -416,6 +416,10 @@ fun TransactionsScreen(
                 onAdd = viewModel::onSplitAdd,
                 onAddFirstMatch = viewModel::onSplitAddFirstMatch,
                 onRemove = viewModel::onSplitRemove,
+                onPayerChange = viewModel::onSplitPayerChange,
+                onTypedChange = viewModel::onSplitTypedChange,
+                onShareChange = viewModel::onSplitShareChange,
+                onOwnShareChange = viewModel::onSplitOwnShareChange,
             ),
         )
     }

@@ -66,6 +66,7 @@ object EnglishStrings {
         is UiText.Res -> format(string(text.id), text.args)
         is UiText.Plural -> format(plural(text.id, text.count), text.args)
         is UiText.Raw -> text.text
+        is UiText.Euros -> com.budjetame.android.util.Money.formatEuros(text.amount)
     }
 
     private fun format(pattern: String, args: List<Any>): String =

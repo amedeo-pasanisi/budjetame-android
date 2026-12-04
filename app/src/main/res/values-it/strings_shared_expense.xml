@@ -19,4 +19,17 @@
     <string name="field_error_shared_expense_too_small">L\'importo è troppo piccolo per dare un centesimo a ciascuno.</string>
     <string name="field_error_shared_expense_contacts">Aggiungi almeno un contatto.</string>
     <string name="errors_shared_expense_save">Impossibile salvare la spesa condivisa.</string>
+    <!-- Quote per importo e un portafoglio Contatto che ha pagato (issue #91, web #154). -->
+    <string name="shared_expense_form_payer">Pagata da</string>
+    <string name="shared_expense_form_split">Divisione</string>
+    <string name="shared_expense_form_split_equal">In parti uguali</string>
+    <string name="shared_expense_form_split_typed">Per importo</string>
+    <string name="shared_expense_form_people_hint_typed">Scrivi la quota di ogni persona aggiunta, e la tua se era anche per te.</string>
+    <string name="shared_expense_form_share">Quota di %1$s</string>
+    <string name="shared_expense_form_share_me">La tua quota</string>
+    <string name="shared_expense_form_shares_left">Da assegnare: %1$s</string>
+    <string name="shared_expense_form_my_share">La tua quota (€)</string>
+    <string name="shared_expense_form_hint_contact_paid">Al salvataggio viene creata una sola spesa per la tua quota sul portafoglio di %1$s.</string>
+    <string name="field_error_shared_expense_share_invalid">Ogni quota deve essere un importo maggiore di zero.</string>
+    <string name="field_error_shared_expense_shares_sum">Le quote sommano %1$s, non %2$s.</string>
 </resources>
