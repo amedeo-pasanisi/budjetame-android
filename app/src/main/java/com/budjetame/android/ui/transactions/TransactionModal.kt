@@ -146,10 +146,10 @@ fun TransactionModal(
     ) -> Unit = { position, onPick, onCancel ->
         MapPickerDialog(position = position, onPick = onPick, onCancel = onCancel)
     },
-    /** The split part of the form while "Split with others" is on (issue
+    /** The Shared Expense part of the form while "Split with others" is on (issue
      * #90), null while it is off. */
-    splitView: SplitView? = null,
-    splitActions: SplitActions = SplitActions(),
+    sharedExpenseView: SharedExpenseView? = null,
+    sharedExpenseActions: SharedExpenseActions = SharedExpenseActions(),
 ) {
     val editing = modal.isEditing
     AlertDialog(
@@ -191,8 +191,8 @@ fun TransactionModal(
                 onOpenLocationPicker = onOpenLocationPicker,
                 onOpenMapLink = onOpenMapLink,
                 onDelete = onDelete,
-                splitView = splitView,
-                splitActions = splitActions,
+                sharedExpenseView = sharedExpenseView,
+                sharedExpenseActions = sharedExpenseActions,
             )
         },
         confirmButton = localized {
@@ -248,13 +248,13 @@ internal fun TransactionForm(
     onUseMyLocation: () -> Unit = {},
     onOpenLocationPicker: () -> Unit = {},
     onOpenMapLink: (String) -> Unit = {},
-    splitView: SplitView? = null,
-    splitActions: SplitActions = SplitActions(),
+    sharedExpenseView: SharedExpenseView? = null,
+    sharedExpenseActions: SharedExpenseActions = SharedExpenseActions(),
 ) {
     val editing = modal.isEditing
     // "Split with others" (issue #90): while on, the Shared Expense fields
     // replace the Expense's own below the amount and date.
-    val split = splitView?.takeIf { modal.split != null }
+    val sharedExpense = sharedExpenseView?.takeIf { modal.sharedExpense != null }
 
     // The recurring-link pickers' qualification (web issue #99 / ADR-0027):
     // a Transfer shows the Recurring Cost select only while the chosen pair
@@ -325,11 +325,11 @@ internal fun TransactionForm(
             )
         }
 
-        if (modal.splitOffered) {
-            SplitSwitch(
-                on = modal.split != null,
+        if (modal.sharedExpenseOffered) {
+            SharedExpenseSwitch(
+                on = modal.sharedExpense != null,
                 enabled = !modal.busy,
-                onToggle = splitActions.onToggle,
+                onToggle = sharedExpenseActions.onToggle,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -341,10 +341,10 @@ internal fun TransactionForm(
             val amountError = modal.fieldErrors[TransactionFields.AMOUNT]
             // A Contact Wallet that paid (#91): the field is my own Share,
             // held apart so switching back to me finds the total as typed.
-            val contactPaid = split?.payer != null
+            val contactPaid = sharedExpense?.payer != null
             OutlinedTextField(
-                value = if (contactPaid) split!!.ownShare else modal.amount,
-                onValueChange = if (contactPaid) splitActions.onOwnShareChange else onAmountChange,
+                value = if (contactPaid) sharedExpense!!.ownShare else modal.amount,
+                onValueChange = if (contactPaid) sharedExpenseActions.onOwnShareChange else onAmountChange,
                 label = {
                     Text(
                         stringResource(
@@ -371,14 +371,14 @@ internal fun TransactionForm(
             )
         }
 
-        if (split != null) {
+        if (sharedExpense != null) {
             DescriptionField(modal.description, onDescriptionChange)
             SharedExpenseFields(
                 modal = modal,
-                split = split,
+                sharedExpense = sharedExpense,
                 wallets = wallets,
                 categories = categories,
-                actions = splitActions,
+                actions = sharedExpenseActions,
                 onWalletChange = onWalletChange,
                 onCategoryChange = onCategoryChange,
                 onAddWallet = onAddWallet,

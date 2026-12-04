@@ -412,20 +412,20 @@ class DraftBundleViewModelTest {
         assertEquals("Dinner", modal.description)
         assertEquals(1, modal.walletId)
         assertEquals(7, modal.categoryId)
-        val split = viewModel.uiState.value.splitView!!
+        val sharedExpense = viewModel.uiState.value.sharedExpenseView!!
         // The person still to choose is left out, for me to add; the Shares
         // (20 each, with one missing) are no equal split of 60 — typed.
-        assertEquals(listOf(11), split.people.map { it.wallet.id })
-        assertTrue(split.typed)
-        assertEquals("20.00", split.myTypedShare)
+        assertEquals(listOf(11), sharedExpense.people.map { it.wallet.id })
+        assertTrue(sharedExpense.typed)
+        assertEquals("20.00", sharedExpense.myTypedShare)
         // The bundle's form keeps the switch on: it cannot become a plain
         // Expense, and Save cannot leave the Drafts behind.
-        viewModel.onSplitToggle()
-        assertNotNull(viewModel.uiState.value.modal!!.split)
-        assertFalse(viewModel.uiState.value.modal!!.splitOffered)
+        viewModel.onSharedExpenseToggle()
+        assertNotNull(viewModel.uiState.value.modal!!.sharedExpense)
+        assertFalse(viewModel.uiState.value.modal!!.sharedExpenseOffered)
 
-        viewModel.onSplitAdd(12)
-        viewModel.onSplitShareChange(12, "20.00")
+        viewModel.onSharedExpenseAdd(12)
+        viewModel.onSharedExpenseShareChange(12, "20.00")
         viewModel.submit()
 
         awaitState { s -> s.modal == null && s.draftItems.isEmpty() }
@@ -456,10 +456,10 @@ class DraftBundleViewModelTest {
         awaitState { it.modal?.error != null }
         val modal = viewModel.uiState.value.modal!!
         assertEquals("One of the wallets involved is frozen: frozen wallets are read-only.", modal.error?.english())
-        val split = viewModel.uiState.value.splitView!!
-        assertFalse(split.typed)
-        assertTrue(split.includeMe)
-        assertEquals(listOf(11, 12), split.people.map { it.wallet.id })
+        val sharedExpense = viewModel.uiState.value.sharedExpenseView!!
+        assertFalse(sharedExpense.typed)
+        assertTrue(sharedExpense.includeMe)
+        assertEquals(listOf(11, 12), sharedExpense.people.map { it.wallet.id })
     }
 
     // --- Discard ---

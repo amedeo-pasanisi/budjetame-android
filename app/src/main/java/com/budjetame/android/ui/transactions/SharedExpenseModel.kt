@@ -11,27 +11,26 @@ import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.amountFieldError
 import com.budjetame.android.ui.common.parseAmountInput
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 /*
  * "Split with others" (issue #90, web #153): the Transaction form's switch
  * on a new Expense that turns it into a Shared Expense. Amount, date,
  * Description, the paying Wallet (the form's `walletId`) and my Share's
  * Category (the form's `categoryId`) are the Transaction form's own
- * fields, so what was typed survives toggling; [SplitState] holds only what
- * the split adds. Ported from the web's SharedExpenseForm.tsx and
+ * fields, so what was typed survives toggling; [SharedExpenseState] holds only what
+ * the Shared Expense adds. Ported from the web's SharedExpenseForm.tsx and
  * sharedExpenses.ts.
  */
 
 /**
  * What the switch adds to the form while it is on: whether I am one of the
  * people the Expense was for, the Contact Wallets it was also for, and the
- * "Add someone…" search; with #91 (web #154) the split mode and the typed
+ * "Add someone…" search; with #91 (web #154) the share mode and the typed
  * Shares, and who paid. Every field survives the others' changes: switching
  * Equally ↔ By amount keeps the typed Shares, and "Paid by" back to me finds
  * the full form as it was left.
  */
-data class SplitState(
+data class SharedExpenseState(
     /** The Me box of the equal split; By amount reads [myTypedShare]. */
     val includeMe: Boolean = true,
     /** The added Contact Wallets; the form lists them in wallet order. */
@@ -58,11 +57,11 @@ data class SplitState(
 /** One added person: their Contact Wallet, their equal Share (null while
  * the amount gives no split: empty, invalid, or too small for a cent each,
  * and always By amount), and their Share as typed By amount. */
-data class SplitPerson(val wallet: WalletDto, val share: BigDecimal?, val typedShare: String = "")
+data class SharedExpensePerson(val wallet: WalletDto, val share: BigDecimal?, val typedShare: String = "")
 
-/** What the split part of the form shows, derived from the form and the
+/** What the Shared Expense part of the form shows, derived from the form and the
  * screen's Wallets and ledger rows. */
-data class SplitView(
+data class SharedExpenseView(
     /** My own active Wallets, the "Paid with" options. */
     val payingWallets: List<WalletDto>,
     /** Every active Contact Wallet, in wallet order: none = the picker is
@@ -72,7 +71,7 @@ data class SplitView(
     /** My Share; null when I am not included or there is no split. */
     val myShare: BigDecimal?,
     /** The added people, in wallet order — the form's order. */
-    val people: List<SplitPerson>,
+    val people: List<SharedExpensePerson>,
     /** Up to [MAX_SUGGESTIONS] one-tap people while nothing is typed. */
     val suggestions: List<WalletDto>,
     /** The not-yet-added Contact Wallets whose name holds the query. */
@@ -101,7 +100,7 @@ const val MAX_SUGGESTIONS = 5
 fun payingWallets(wallets: List<WalletDto>): List<WalletDto> = spendableWallets(wallets)
 
 /** The Contact Wallets a Shared Expense may be split with: active ones. */
-fun splitContacts(wallets: List<WalletDto>): List<WalletDto> =
+fun sharedExpenseContacts(wallets: List<WalletDto>): List<WalletDto> =
     activeWallets(wallets).filter { it.type == WalletType.CONTACT }
 
 /**
@@ -111,15 +110,12 @@ fun splitContacts(wallets: List<WalletDto>): List<WalletDto> =
  * included, then the people in wallet order). Null when the amount cannot
  * give everyone a cent.
  */
-fun splitEqually(cents: Long, people: Int): List<Long>? {
+fun equalShares(cents: Long, people: Int): List<Long>? {
     if (people <= 0 || cents < people) return null
     val base = cents / people
     val rest = cents % people
     return List(people) { index -> base + if (index < rest) 1 else 0 }
 }
-
-/** A parsed amount as integer cents, the one place the form rounds. */
-fun amountCents(amount: BigDecimal): Long = amount.movePointRight(2).setScale(0, RoundingMode.HALF_UP).toLong()
 
 /**
  * The Contact Wallets the ledger shows I shared an expense with, latest
@@ -156,63 +152,63 @@ fun matchingContacts(contacts: List<WalletDto>, query: String, chosen: Set<Int>)
 }
 
 /** The added people, in wallet order — the form's, the server's order. */
-fun splitPeople(split: SplitState, wallets: List<WalletDto>): List<WalletDto> =
-    splitContacts(wallets).filter { it.id in split.contactIds }
+fun sharedExpensePeople(sharedExpense: SharedExpenseState, wallets: List<WalletDto>): List<WalletDto> =
+    sharedExpenseContacts(wallets).filter { it.id in sharedExpense.contactIds }
 
 /** The Contact Wallet that paid, while it is still an active one. */
-fun splitPayer(split: SplitState, wallets: List<WalletDto>): WalletDto? =
-    split.payerId?.let { id -> splitContacts(wallets).find { it.id == id } }
+fun sharedExpensePayer(sharedExpense: SharedExpenseState, wallets: List<WalletDto>): WalletDto? =
+    sharedExpense.payerId?.let { id -> sharedExpenseContacts(wallets).find { it.id == id } }
 
 /**
  * The typed Shares in the form's order — mine first while filled in, then
  * each added person's — as integer cents, null for one that is not an
  * amount above zero (an added person with nothing typed included).
  */
-fun typedShareCents(split: SplitState, wallets: List<WalletDto>): List<Long?> {
-    val texts = (if (split.forMe) listOf(split.myTypedShare) else emptyList()) +
-        splitPeople(split, wallets).map { split.typedShares[it.id].orEmpty() }
-    return texts.map { text -> parseAmountInput(text)?.let(::amountCents) }
+fun typedShareCents(sharedExpense: SharedExpenseState, wallets: List<WalletDto>): List<Long?> {
+    val texts = (if (sharedExpense.forMe) listOf(sharedExpense.myTypedShare) else emptyList()) +
+        sharedExpensePeople(sharedExpense, wallets).map { sharedExpense.typedShares[it.id].orEmpty() }
+    return texts.map(::centsOf)
 }
 
-/** The split part of the form for [split], or what it shows. */
-fun splitView(
+/** What the Shared Expense part of the form shows for [sharedExpense]. */
+fun sharedExpenseView(
     form: TransactionsViewModel.ModalState,
-    split: SplitState,
+    sharedExpense: SharedExpenseState,
     wallets: List<WalletDto>,
     rows: List<TransactionDto>,
-): SplitView {
-    val contacts = splitContacts(wallets)
-    val people = splitPeople(split, wallets)
-    val forMe = split.forMe
-    val totalCents = parseAmountInput(form.amount)?.let(::amountCents)
+): SharedExpenseView {
+    val contacts = sharedExpenseContacts(wallets)
+    val people = sharedExpensePeople(sharedExpense, wallets)
+    val forMe = sharedExpense.forMe
+    val totalCents = centsOf(form.amount)
     val shares = totalCents
-        ?.takeIf { !split.typed }
-        ?.let { splitEqually(it, people.size + if (forMe) 1 else 0) }
-        ?.map { BigDecimal.valueOf(it, 2) }
+        ?.takeIf { !sharedExpense.typed }
+        ?.let { equalShares(it, people.size + if (forMe) 1 else 0) }
+        ?.map(::centsAmount)
     val contactShares = shares?.drop(if (forMe) 1 else 0)
-    val typedCents = typedShareCents(split, wallets)
-    val leftToAssign = if (split.typed && totalCents != null && typedCents.none { it == null }) {
-        BigDecimal.valueOf(totalCents - typedCents.sumOf { it!! }, 2)
+    val typedCents = typedShareCents(sharedExpense, wallets)
+    val leftToAssign = if (sharedExpense.typed && totalCents != null && typedCents.none { it == null }) {
+        centsAmount(totalCents - typedCents.sumOf { it!! })
     } else {
         null
     }
-    return SplitView(
+    return SharedExpenseView(
         payingWallets = payingWallets(wallets),
         contacts = contacts,
         includeMe = forMe,
         myShare = if (forMe) shares?.first() else null,
         people = people.mapIndexed { index, wallet ->
-            SplitPerson(wallet, contactShares?.get(index), split.typedShares[wallet.id].orEmpty())
+            SharedExpensePerson(wallet, contactShares?.get(index), sharedExpense.typedShares[wallet.id].orEmpty())
         },
-        suggestions = suggestedContacts(contacts, recentShareContacts(rows, contacts), split.contactIds),
-        matches = matchingContacts(contacts, split.query, split.contactIds),
-        query = split.query,
-        typed = split.typed,
-        myTypedShare = split.myTypedShare,
+        suggestions = suggestedContacts(contacts, recentShareContacts(rows, contacts), sharedExpense.contactIds),
+        matches = matchingContacts(contacts, sharedExpense.query, sharedExpense.contactIds),
+        query = sharedExpense.query,
+        typed = sharedExpense.typed,
+        myTypedShare = sharedExpense.myTypedShare,
         leftToAssign = leftToAssign,
         payers = contacts,
-        payer = splitPayer(split, wallets),
-        ownShare = split.ownShare,
+        payer = sharedExpensePayer(sharedExpense, wallets),
+        ownShare = sharedExpense.ownShare,
     )
 }
 
@@ -224,14 +220,14 @@ fun splitView(
  */
 fun sharedExpenseDraftOf(
     form: TransactionsViewModel.ModalState,
-    split: SplitState,
+    sharedExpense: SharedExpenseState,
     wallets: List<WalletDto>,
 ): SharedExpenseDraft {
     val description = form.description.trim().ifEmpty { null }
-    splitPayer(split, wallets)?.let { payer ->
+    sharedExpensePayer(sharedExpense, wallets)?.let { payer ->
         return SharedExpenseDraft(
             date = form.date,
-            amount = parseAmountInput(split.ownShare)!!.toPlainString(),
+            amount = parseAmountInput(sharedExpense.ownShare)!!.toPlainString(),
             description = description,
             walletId = null,
             categoryId = form.categoryId,
@@ -240,7 +236,7 @@ fun sharedExpenseDraftOf(
             paidByWalletId = payer.id,
         )
     }
-    val people = splitPeople(split, wallets)
+    val people = sharedExpensePeople(sharedExpense, wallets)
     return SharedExpenseDraft(
         date = form.date,
         amount = parseAmountInput(form.amount)!!.toPlainString(),
@@ -248,10 +244,10 @@ fun sharedExpenseDraftOf(
         walletId = form.walletId,
         categoryId = form.categoryId,
         contactWalletIds = people.map { it.id },
-        includeMe = split.forMe,
-        myShare = if (split.typed && split.forMe) parseAmountInput(split.myTypedShare)!!.toPlainString() else null,
-        contactShares = if (split.typed) {
-            people.map { parseAmountInput(split.typedShares[it.id].orEmpty())!!.toPlainString() }
+        includeMe = sharedExpense.forMe,
+        myShare = if (sharedExpense.typed && sharedExpense.forMe) parseAmountInput(sharedExpense.myTypedShare)!!.toPlainString() else null,
+        contactShares = if (sharedExpense.typed) {
+            people.map { parseAmountInput(sharedExpense.typedShares[it.id].orEmpty())!!.toPlainString() }
         } else {
             null
         },
@@ -268,39 +264,39 @@ fun sharedExpenseDraftOf(
  */
 fun validateSharedExpenseForm(
     form: TransactionsViewModel.ModalState,
-    split: SplitState,
+    sharedExpense: SharedExpenseState,
     wallets: List<WalletDto>,
 ): FieldErrors = buildMap {
     if (form.date.isBlank()) put(TransactionFields.DATE, UiText.of(R.string.field_error_date_empty))
-    if (splitPayer(split, wallets) != null) {
-        amountFieldError(split.ownShare)?.let { put(TransactionFields.AMOUNT, it) }
+    if (sharedExpensePayer(sharedExpense, wallets) != null) {
+        amountFieldError(sharedExpense.ownShare)?.let { put(TransactionFields.AMOUNT, it) }
         return@buildMap
     }
-    val people = splitPeople(split, wallets).size
+    val people = sharedExpensePeople(sharedExpense, wallets).size
     val amountError = amountFieldError(form.amount)
-    val totalCents = parseAmountInput(form.amount)?.let(::amountCents)
+    val totalCents = centsOf(form.amount)
     if (amountError != null) {
         put(TransactionFields.AMOUNT, amountError)
-    } else if (!split.typed && people > 0 && totalCents != null) {
-        if (splitEqually(totalCents, people + if (split.forMe) 1 else 0) == null) {
+    } else if (!sharedExpense.typed && people > 0 && totalCents != null) {
+        if (equalShares(totalCents, people + if (sharedExpense.forMe) 1 else 0) == null) {
             put(TransactionFields.AMOUNT, UiText.of(R.string.field_error_shared_expense_too_small))
         }
     }
     if (payingWallets(wallets).none { it.id == form.walletId }) {
         put(TransactionFields.WALLET, UiText.of(R.string.field_error_wallet))
     }
-    val typedCents = typedShareCents(split, wallets)
+    val typedCents = typedShareCents(sharedExpense, wallets)
     val typedSum = typedCents.sumOf { it ?: 0L }
     when {
         people == 0 -> put(TransactionFields.PEOPLE, UiText.of(R.string.field_error_shared_expense_contacts))
-        split.typed && typedCents.any { it == null } ->
+        sharedExpense.typed && typedCents.any { it == null } ->
             put(TransactionFields.PEOPLE, UiText.of(R.string.field_error_shared_expense_share_invalid))
-        split.typed && totalCents != null && typedSum != totalCents -> put(
+        sharedExpense.typed && totalCents != null && typedSum != totalCents -> put(
             TransactionFields.PEOPLE,
             UiText.of(
                 R.string.field_error_shared_expense_shares_sum,
-                UiText.Euros(BigDecimal.valueOf(typedSum, 2).toPlainString()),
-                UiText.Euros(BigDecimal.valueOf(totalCents, 2).toPlainString()),
+                UiText.Euros(centsText(typedSum)),
+                UiText.Euros(centsText(totalCents)),
             ),
         )
     }
