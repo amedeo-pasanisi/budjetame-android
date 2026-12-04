@@ -66,6 +66,13 @@ data class WalletModalState(
     val showsContactLink: Boolean
         get() = wallet != null && wallet.type == WalletType.CONTACT && (!wallet.frozen || wallet.linked)
 
+    /** A linked Frozen Contact Wallet's Delete cuts the Contact link (issue
+     * #97, web #160): the modal says so beforehand, naming the other
+     * person; null for any other Wallet. */
+    val deleteLinkWarning: UiText?
+        get() = wallet?.takeIf { it.frozen }?.let(::linkedNameOf)
+            ?.let { UiText.of(R.string.wallet_form_delete_cuts_link, it) }
+
     /** Freeze only when the balance is exactly €0 (ADR-0002). */
     val canFreeze: Boolean
         get() = editing && wallet?.let { BigDecimal(it.balance).compareTo(BigDecimal.ZERO) == 0 } == true

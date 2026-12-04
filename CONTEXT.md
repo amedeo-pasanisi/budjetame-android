@@ -33,7 +33,7 @@ A Wallet that represents a person or organization whose debts with the user are 
 _Avoid_: third-party account, friends account, IOU
 
 **Contact link**:
-The tie between two Contact Wallets of two different Accounts, each standing for the other person. It is made through an invitation link created from a Contact Wallet, on which the inviter types the name they go by; the Account that opens it picks or creates the Contact Wallet that stands for the inviter. A Contact Wallet carries at most one. While it holds, what either Account records on its Contact Wallet is mirrored to the other. Either side can cut it, and each keeps its Wallets and Transactions. On the phone the invitation link is created, copied, shared and revoked from the Contact Wallet's modal; whoever opens it accepts it in the browser, on the web.
+The tie between two Contact Wallets of two different Accounts, each standing for the other person. It is made through an invitation link created from a Contact Wallet, on which the inviter types the name they go by; the Account that opens it picks or creates the Contact Wallet that stands for the inviter. A Contact Wallet carries at most one. While it holds, what either Account records on its Contact Wallet is mirrored to the other. Either side can cut it, and each keeps its Wallets and Transactions. Deleting a linked Contact Wallet (a Frozen one without history, like any other), deleting the Account, or a Restore also cuts it and drops the pending mirrored Draft Transactions both ways; an Undo of the delete brings the Wallet back unlinked, and a Backup carries no Contact link. On the phone the invitation link is created, copied, shared and revoked from the Contact Wallet's modal; whoever opens it accepts it in the browser, on the web.
 _Avoid_: group, member, friend, connection, sync
 
 **Transaction**:
@@ -51,6 +51,14 @@ _Avoid_: earning, incoming, deposit
 **Transfer**:
 A Transaction that moves money from a Source Wallet to a Destination Wallet. Net Worth never changes, it never carries a Category, and the source and destination must be different Wallets — when the pair is exactly one own (non-Contact) Wallet and one Contact Wallet, it may also carry the matching-direction recurring link: from a Contact Wallet one links a Recurring Income, to a Contact Wallet one links a Recurring Cost (ADR-0027).
 _Avoid_: internal transfer, move
+
+**Shared Expense**:
+An Expense entered with "Split with others" on, for something paid for several people: a date, an amount, a Description, who paid, and — when the user paid — the Contact Wallets it was also for, each with a Share. It is a way of entering, not a thing that is stored: Save writes ordinary Transactions — the user's own Share as an Expense plus one Transfer to each Contact Wallet it was for, for theirs, or, when a Contact Wallet paid, one Expense on that Contact Wallet for the user's Share — and afterwards nothing ties them together; each is corrected or deleted like any other Transaction. The switch is offered only on a new Expense, never while editing a Transaction or completing a Draft Transaction. In Italian the term is "Spesa condivisa".
+_Avoid_: expense (alone), group expense, split, bill, shared transaction
+
+**Share**:
+The euro amount of a Shared Expense that one person consumed. The Shares of a Shared Expense always sum exactly to its amount; they are either equal — floored to the cent, the leftover cents one each in the order the form lists the people, the user first — or typed one by one. What someone owes for a Share, they owe to whoever paid. In Italian the term is "Quota".
+_Avoid_: quota (in English), portion, split, part
 
 **Recurring Cost**:
 A definition of a cost expected to repeat at a fixed interval (every N days, weeks, months, or years), with a name and a fixed amount. It produces derived Occurrences; each payment is still recorded by hand as a linked Expense — or, when the payee is tracked as a Contact Wallet, as a linked Transfer to that Wallet (ADR-0027) — whose Wallet and Category are chosen at Transaction creation time; the definition itself never carries them. The app never creates Transactions on its own.

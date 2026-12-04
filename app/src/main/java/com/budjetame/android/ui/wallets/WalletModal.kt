@@ -196,7 +196,10 @@ fun WalletModal(
                         onDelete?.let { delete ->
                             DeleteSection(
                                 label = stringResource(R.string.wallet_form_delete),
-                                hint = stringResource(R.string.wallet_form_delete_hint),
+                                hint = listOfNotNull(
+                                    stringResource(R.string.wallet_form_delete_hint),
+                                    modal.deleteLinkWarning?.resolve(),
+                                ).joinToString(" "),
                                 isDeleting = modal.deleting,
                                 enabled = !modal.busy,
                                 deleteError = modal.deleteError?.resolve(),
