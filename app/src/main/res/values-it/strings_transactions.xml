@@ -63,6 +63,17 @@
     <!-- Mirror edits, deletions and Undo (issue #95, web #158) -->
     <string name="drafts_change_replacement">%1$s ha corretto questa transazione: Approva dà alla tua ciò che ha cambiato, e lascia il resto com\'è.</string>
     <string name="drafts_change_removal">%1$s ha eliminato questa transazione: Approva elimina la tua.</string>
+    <!-- Una spesa condivisa scritta dall'Assistente, una scheda (issue #98, web #161). -->
+    <string name="drafts_bundle_title">Spesa condivisa</string>
+    <string name="drafts_bundle_lines">Righe</string>
+    <string name="drafts_bundle_own_share">la tua quota</string>
+    <string name="drafts_bundle_paid_by">Pagata da %1$s</string>
+    <string name="drafts_bundle_person_missing">Persona da scegliere</string>
+    <string name="drafts_bundle_hint">Si approva o si scarta tutta insieme: nulla arriva a nessuno prima di Approva.</string>
+    <string name="drafts_bundle_complete">Completa questa spesa condivisa, poi salva.</string>
+    <string name="drafts_bundle_wallet_choose">Scegli un portafoglio…</string>
+    <string name="drafts_type_expense">Spesa</string>
+    <string name="drafts_type_transfer">Trasferimento</string>
     <string name="transactions_mirror_change_pending">La tua modifica: in attesa dall\'altra parte</string>
     <string name="transactions_empty">Ancora nessuna transazione.</string>
     <string name="transactions_empty_search">Nessuna transazione corrisponde alla ricerca.</string>

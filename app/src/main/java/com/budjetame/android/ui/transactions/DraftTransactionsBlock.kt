@@ -61,7 +61,7 @@ private val SLATE_100 = Color(0xFFF1F5F9)
  */
 @Composable
 internal fun DraftTransactionsBlock(
-    drafts: List<DraftTransactionDto>,
+    items: List<DraftItem>,
     wallets: List<WalletDto>,
     categories: List<CategoryDto>,
     error: String?,
@@ -69,8 +69,9 @@ internal fun DraftTransactionsBlock(
     onEdit: (DraftTransactionDto) -> Unit,
     onDiscard: (DraftTransactionDto) -> Unit,
     modifier: Modifier = Modifier,
+    bundleActions: BundleCardActions = BundleCardActions(),
 ) {
-    if (drafts.isEmpty()) return
+    if (items.isEmpty()) return
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = INDIGO_50,
@@ -81,7 +82,8 @@ internal fun DraftTransactionsBlock(
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.drafts_title, drafts.size),
+                // Rows and cards: a Shared Expense counts once.
+                text = stringResource(R.string.drafts_title, items.size),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = INDIGO_900,
@@ -94,15 +96,23 @@ internal fun DraftTransactionsBlock(
             error?.let {
                 Text(text = it, style = MaterialTheme.typography.bodySmall, color = Red600)
             }
-            drafts.forEach { draft ->
-                DraftRow(
-                    draft = draft,
-                    wallets = wallets,
-                    categories = categories,
-                    onApprove = { onApprove(draft) },
-                    onEdit = { onEdit(draft) },
-                    onDiscard = { onDiscard(draft) },
-                )
+            items.forEach { item ->
+                when (item) {
+                    is DraftItem.Row -> DraftRow(
+                        draft = item.draft,
+                        wallets = wallets,
+                        categories = categories,
+                        onApprove = { onApprove(item.draft) },
+                        onEdit = { onEdit(item.draft) },
+                        onDiscard = { onDiscard(item.draft) },
+                    )
+                    is DraftItem.Bundle -> DraftBundleCardView(
+                        card = item.card,
+                        wallets = wallets,
+                        categories = categories,
+                        actions = bundleActions,
+                    )
+                }
             }
         }
     }
@@ -249,7 +259,7 @@ private fun SubtitleText(text: String) {
 
 /** A missing field's mark (the web's amber pill). */
 @Composable
-private fun MissingMark(text: String, modifier: Modifier = Modifier) {
+internal fun MissingMark(text: String, modifier: Modifier = Modifier) {
     Surface(shape = RoundedCornerShape(4.dp), color = AMBER_100, modifier = modifier) {
         Text(
             text = text,

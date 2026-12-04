@@ -156,7 +156,16 @@ fun TransactionModal(
         onDismissRequest = { if (!modal.busy) onClose() },
         // Its own window: each slot re-applies the Account Locale (ADR-0010).
         title = localized {
-            Text(stringResource(if (editing) R.string.transaction_form_title_edit else R.string.transaction_form_title_new))
+            Text(
+                stringResource(
+                    when {
+                        // A Shared Expense the Assistant wrote (issue #98).
+                        modal.bundleKey != null -> R.string.drafts_bundle_title
+                        editing -> R.string.transaction_form_title_edit
+                        else -> R.string.transaction_form_title_new
+                    },
+                ),
+            )
         },
         text = localized {
             TransactionForm(
@@ -271,11 +280,14 @@ internal fun TransactionForm(
         // and the other person's Contact Wallet: only the leg named by
         // `own_wallet_field` stays open.
         val fixed = modal.fixedByMirror
-        TypeSelector(
-            selected = modal.type,
-            enabled = !editing && !fixed,
-            onSelect = onTypeChange,
-        )
+        // A bundle's Shared Expense form (issue #98) has no type selector.
+        if (modal.bundleKey == null) {
+            TypeSelector(
+                selected = modal.type,
+                enabled = !editing && !fixed,
+                onSelect = onTypeChange,
+            )
+        }
 
         // The other side of an edited mirrored Transaction (issue #93).
         modal.mirrorSide?.let { side ->
