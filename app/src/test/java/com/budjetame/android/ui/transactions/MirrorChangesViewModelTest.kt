@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.budjetame.android.MainDispatcherRule
 import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.CategoryApi
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.RecurringCostApi
@@ -64,6 +65,10 @@ import org.junit.Test
  */
 class MirrorChangesViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -111,9 +116,10 @@ class MirrorChangesViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         transactionRepository = ApiTransactionRepository(client.create(TransactionApi::class.java))
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = transactionRepository,
             wallets = ApiWalletRepository(client.create(WalletApi::class.java)),
             categories = ApiCategoryRepository(client.create(CategoryApi::class.java)),
@@ -373,6 +379,23 @@ class MirrorChangesViewModelTest {
         // way to the pending change.
         assertEquals("Mirror of their transaction", mirrorSideLine(byId.getValue(21))?.english())
         assertNull(mirrorSideLine(byId.getValue(22)))
+    }
+
+    @Test
+    fun `the edit form of a transaction with my change pending says so too`() = runBlocking {
+        transactionStore.clear()
+        transactionStore += myHalf.copy(id = 22, mirror_role = "origin", mirror_state = "change_pending")
+        transactionStore += myHalf.copy(id = 23, mirror_role = "origin", mirror_state = "approved")
+        createViewModel()
+        awaitState { it.transactions.size == 2 }
+        val byId = viewModel.uiState.value.transactions.associateBy { it.id }
+
+        viewModel.openEdit(byId.getValue(22))
+        assertEquals("Your change: pending on their side", viewModel.uiState.value.modal?.mirrorChange?.english())
+        viewModel.closeModal()
+
+        viewModel.openEdit(byId.getValue(23))
+        assertNull(viewModel.uiState.value.modal?.mirrorChange)
     }
 
     // --- Delete and Undo ---

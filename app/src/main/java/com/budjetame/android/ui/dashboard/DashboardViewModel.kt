@@ -8,6 +8,7 @@ import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.CategorySliceDto
 import com.budjetame.android.data.api.DashboardSummaryDto
 import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.TrendDto
 import com.budjetame.android.data.api.TrendKind
 import com.budjetame.android.data.dashboard.DashboardGateway
@@ -58,6 +59,9 @@ class DashboardViewModel(
     private val recurringCosts: RecurringCostGateway,
     private val recurringIncomes: RecurringIncomeGateway,
     private val currentMonth: () -> YearMonth = { Dates.currentMonthInRome() },
+    /** The data version this screen refetches on (ADR-0002): the app's one,
+     * unless a test isolates its own. */
+    private val dataVersion: DataVersionClock = DataVersion,
 ) : ViewModel() {
 
     data class UiState(
@@ -138,13 +142,13 @@ class DashboardViewModel(
         // and this screen refetches in the background. The first emission
         // (the current version) is the initial load.
         viewModelScope.launch {
-            DataVersion.version.collect { reload() }
+            dataVersion.version.collect { reload() }
         }
         // The Budget card's visibility check is its own effect, like the
         // web card's: it only decides whether the card shows at all, so a
         // slow list must never delay the cards' own data.
         viewModelScope.launch {
-            DataVersion.version.collect { reloadDefinitions() }
+            dataVersion.version.collect { reloadDefinitions() }
         }
     }
 

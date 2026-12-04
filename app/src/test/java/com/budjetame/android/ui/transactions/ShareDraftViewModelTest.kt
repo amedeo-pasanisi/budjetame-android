@@ -6,7 +6,7 @@ import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.CategoryApi
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
-import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.RecurringCostApi
@@ -67,6 +67,10 @@ import org.junit.Test
  */
 class ShareDraftViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -108,8 +112,9 @@ class ShareDraftViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = ApiTransactionRepository(client.create(TransactionApi::class.java)),
             wallets = ApiWalletRepository(client.create(WalletApi::class.java)),
             categories = ApiCategoryRepository(client.create(CategoryApi::class.java)),
@@ -272,6 +277,15 @@ class ShareDraftViewModelTest {
     }
 
     @Test
+    fun `edit says what is left to do as a hint, not an error`() = runBlocking {
+        openShareForm()
+
+        val modal = viewModel.uiState.value.modal!!
+        assertEquals("Choose your category for this share, then save.", modal.hint?.english())
+        assertNull(modal.error)
+    }
+
+    @Test
     fun `saving the form approves with my category and the description`() = runBlocking {
         openShareForm()
 
@@ -308,7 +322,7 @@ class ShareDraftViewModelTest {
         draftStore += share()
         createViewModel()
         awaitState { !it.loading && it.drafts.isNotEmpty() }
-        val versionBefore = DataVersion.current()
+        val versionBefore = dataVersion.current()
 
         viewModel.approveDraft(viewModel.uiState.value.drafts.single())
 
@@ -318,7 +332,7 @@ class ShareDraftViewModelTest {
                 it.wallets.first { w -> w.id == 2 }.balance == "-20.00"
         }
         assertEquals("", approveCalls(40).single().body)
-        assertTrue(DataVersion.current() > versionBefore)
+        assertTrue(dataVersion.current() > versionBefore)
         val saved = viewModel.uiState.value.transactions.single()
         assertEquals(TransactionType.EXPENSE, saved.type)
         assertEquals("20.00", saved.amount)

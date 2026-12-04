@@ -6,6 +6,7 @@ import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.CategoryApi
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftBundleKind
 import com.budjetame.android.data.api.DraftOrigin
 import com.budjetame.android.data.api.DraftTransactionApi
@@ -66,6 +67,10 @@ import org.junit.Test
  */
 class DraftBundleViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -112,8 +117,9 @@ class DraftBundleViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = ApiTransactionRepository(client.create(TransactionApi::class.java)),
             wallets = ApiWalletRepository(client.create(WalletApi::class.java)),
             categories = ApiCategoryRepository(client.create(CategoryApi::class.java)),
@@ -332,10 +338,10 @@ class DraftBundleViewModelTest {
         loadedWithCard()
         assertNull(card.walletId)
 
-        viewModel.onBundleWalletChange(KEY, 3)
-        viewModel.onBundleCategoryChange(KEY, null)
-        viewModel.onBundleCategoryChange(KEY, 7)
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.onWalletChange(KEY, 3)
+        viewModel.bundles.onCategoryChange(KEY, null)
+        viewModel.bundles.onCategoryChange(KEY, 7)
+        viewModel.bundles.approve(KEY)
 
         awaitState { s -> s.draftItems.isEmpty() && s.transactions.size == 3 }
         val approve = callsTo("POST", "/api/draft-transactions/bundles/$KEY/approve").single()
@@ -353,7 +359,7 @@ class DraftBundleViewModelTest {
         draftStore += dinner(sourceWallet = null)
         loadedWithCard()
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         assertEquals("Choose a wallet.", card.walletError?.english())
         assertTrue(calls.none { it.method == "POST" })
@@ -364,7 +370,7 @@ class DraftBundleViewModelTest {
         draftStore += line(21, TransactionType.EXPENSE, walletId = 11)
         loadedWithCard()
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { s -> s.draftItems.isEmpty() }
         val body = json.parseToJsonElement(callsTo("POST", "/api/draft-transactions/bundles/$KEY/approve").single().body).jsonObject
@@ -377,7 +383,7 @@ class DraftBundleViewModelTest {
         loadedWithCard()
         bundleApproveStatus = 500
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { card.error != null && !card.approving }
         assertEquals("Could not approve the draft.", card.error?.english())
@@ -392,7 +398,7 @@ class DraftBundleViewModelTest {
         draftStore += dinner(destination12 = null)
         loadedWithCard()
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { it.modal?.error != null }
         val modal = viewModel.uiState.value.modal!!
@@ -406,20 +412,20 @@ class DraftBundleViewModelTest {
         assertEquals("Dinner", modal.description)
         assertEquals(1, modal.walletId)
         assertEquals(7, modal.categoryId)
-        val split = viewModel.uiState.value.splitView!!
+        val sharedExpense = viewModel.uiState.value.sharedExpenseView!!
         // The person still to choose is left out, for me to add; the Shares
         // (20 each, with one missing) are no equal split of 60 — typed.
-        assertEquals(listOf(11), split.people.map { it.wallet.id })
-        assertTrue(split.typed)
-        assertEquals("20.00", split.myTypedShare)
+        assertEquals(listOf(11), sharedExpense.people.map { it.wallet.id })
+        assertTrue(sharedExpense.typed)
+        assertEquals("20.00", sharedExpense.myTypedShare)
         // The bundle's form keeps the switch on: it cannot become a plain
         // Expense, and Save cannot leave the Drafts behind.
-        viewModel.onSplitToggle()
-        assertNotNull(viewModel.uiState.value.modal!!.split)
-        assertFalse(viewModel.uiState.value.modal!!.splitOffered)
+        viewModel.sharedExpense.onToggle()
+        assertNotNull(viewModel.uiState.value.modal!!.sharedExpense)
+        assertFalse(viewModel.uiState.value.modal!!.sharedExpenseOffered)
 
-        viewModel.onSplitAdd(12)
-        viewModel.onSplitShareChange(12, "20.00")
+        viewModel.sharedExpense.onAdd(12)
+        viewModel.sharedExpense.onShareChange(12, "20.00")
         viewModel.submit()
 
         awaitState { s -> s.modal == null && s.draftItems.isEmpty() }
@@ -445,15 +451,15 @@ class DraftBundleViewModelTest {
         assertEquals(2, card.walletId)
         walletStore.replaceAll { if (it.id == 2) it.copy(frozen = true) else it }
 
-        viewModel.approveBundle(KEY)
+        viewModel.bundles.approve(KEY)
 
         awaitState { it.modal?.error != null }
         val modal = viewModel.uiState.value.modal!!
         assertEquals("One of the wallets involved is frozen: frozen wallets are read-only.", modal.error?.english())
-        val split = viewModel.uiState.value.splitView!!
-        assertFalse(split.typed)
-        assertTrue(split.includeMe)
-        assertEquals(listOf(11, 12), split.people.map { it.wallet.id })
+        val sharedExpense = viewModel.uiState.value.sharedExpenseView!!
+        assertFalse(sharedExpense.typed)
+        assertTrue(sharedExpense.includeMe)
+        assertEquals(listOf(11, 12), sharedExpense.people.map { it.wallet.id })
     }
 
     // --- Discard ---
@@ -464,7 +470,7 @@ class DraftBundleViewModelTest {
         draftStore += dinner()
         loadedWithCard()
 
-        viewModel.discardBundle(KEY)
+        viewModel.bundles.discard(KEY)
 
         assertEquals(listOf(5), viewModel.uiState.value.draftItems.map { (it as DraftItem.Row).draft.id })
         withTimeout(5_000) { while (callsTo("DELETE", "/api/draft-transactions/bundles/$KEY").isEmpty()) kotlinx.coroutines.delay(10) }
@@ -478,7 +484,7 @@ class DraftBundleViewModelTest {
         loadedWithCard()
         bundleDiscardStatus = 500
 
-        viewModel.discardBundle(KEY)
+        viewModel.bundles.discard(KEY)
 
         awaitState { s -> s.draftError != null && s.draftItems.isNotEmpty() }
         assertEquals("Could not discard the draft.", viewModel.uiState.value.draftError?.english())

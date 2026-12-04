@@ -221,4 +221,6 @@
     <string name="errors_server_assistant_models_key_required">%1$s lists its models with a key: enter the Assistant Key first</string>
     <string name="errors_server_assistant_no_adapter">No adapter for the provider %1$s yet</string>
     <string name="errors_server_assistant_provider_error">Assistant provider error: %1$s</string>
+    <!-- A Shared Expense's Save failure (issue #90). -->
+    <string name="errors_shared_expense_save">Could not save the shared expense.</string>
 </resources>

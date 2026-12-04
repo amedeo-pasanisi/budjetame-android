@@ -38,7 +38,7 @@ class SharedExpenseFormTest {
     private fun setForm(initial: TransactionsViewModel.ModalState) {
         composeRule.setContent {
             var modal by remember { mutableStateOf(initial) }
-            val split = modal.split
+            val sharedExpense = modal.sharedExpense
             TransactionForm(
                 modal = modal,
                 wallets = wallets,
@@ -52,11 +52,11 @@ class SharedExpenseFormTest {
                 onCategoryChange = {},
                 onDescriptionChange = {},
                 onDelete = {},
-                splitView = split?.let { splitView(modal, it, wallets, emptyList()) },
-                splitActions = SplitActions(
-                    onToggle = { modal = modal.copy(split = if (modal.split == null) SplitState() else null) },
-                    onAdd = { id -> modal = modal.copy(split = modal.split?.let { it.copy(contactIds = it.contactIds + id) }) },
-                    onTypedChange = { typed -> modal = modal.copy(split = modal.split?.copy(typed = typed)) },
+                sharedExpenseView = sharedExpense?.let { sharedExpenseView(modal, it, wallets, emptyList()) },
+                sharedExpenseActions = SharedExpenseActions(
+                    onToggle = { modal = modal.copy(sharedExpense = if (modal.sharedExpense == null) SharedExpenseState() else null) },
+                    onAdd = { id -> modal = modal.copy(sharedExpense = modal.sharedExpense?.let { it.copy(contactIds = it.contactIds + id) }) },
+                    onTypedChange = { typed -> modal = modal.copy(sharedExpense = modal.sharedExpense?.copy(typed = typed)) },
                 ),
             )
         }
@@ -66,7 +66,7 @@ class SharedExpenseFormTest {
     fun by_amount_shows_a_share_input_per_person_and_mine() {
         setForm(
             TransactionsViewModel.ModalState(
-                walletId = 1, date = "2026-12-04", split = SplitState(contactIds = setOf(11)),
+                walletId = 1, date = "2026-12-04", sharedExpense = SharedExpenseState(contactIds = setOf(11)),
             ),
         )
 
@@ -81,7 +81,7 @@ class SharedExpenseFormTest {
     fun a_contact_that_paid_shows_no_people_and_no_paying_wallet() {
         setForm(
             TransactionsViewModel.ModalState(
-                walletId = 1, date = "2026-12-04", split = SplitState(contactIds = setOf(11), payerId = 11),
+                walletId = 1, date = "2026-12-04", sharedExpense = SharedExpenseState(contactIds = setOf(11), payerId = 11),
             ),
         )
 
@@ -113,7 +113,7 @@ class SharedExpenseFormTest {
             id = 5, type = TransactionType.EXPENSE, amount = "9.00", date = "2026-12-01",
             wallet_id = 1, created_at = "2026-12-01T10:00:00Z",
         )
-        setForm(TransactionsViewModel.ModalState(editing = row, walletId = 1, amount = "9.00", date = "2026-12-01"))
+        setForm(TransactionsViewModel.ModalState(mode = TransactionFormMode.Edit(row), walletId = 1, amount = "9.00", date = "2026-12-01"))
 
         composeRule.onNodeWithTag("tx-split").assertDoesNotExist()
     }

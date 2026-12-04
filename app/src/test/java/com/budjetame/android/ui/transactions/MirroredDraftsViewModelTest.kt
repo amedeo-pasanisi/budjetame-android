@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.budjetame.android.MainDispatcherRule
 import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.CategoryApi
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.MirrorOwnLeg
@@ -66,6 +67,10 @@ import org.junit.Test
  */
 class MirroredDraftsViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -108,8 +113,9 @@ class MirroredDraftsViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = ApiTransactionRepository(client.create(TransactionApi::class.java)),
             wallets = ApiWalletRepository(client.create(WalletApi::class.java)),
             categories = ApiCategoryRepository(client.create(CategoryApi::class.java)),
@@ -354,6 +360,24 @@ class MirroredDraftsViewModelTest {
         assertNull(modal.mirrorOwnLeg)
         assertEquals(5, modal.walletId)
     }
+
+    @Test
+    fun `edit of a mirrored draft with my own leg hints to pick my wallet, an assistant draft hints nothing`() =
+        runBlocking {
+            draftStore += mirroredTransfer()
+            draftStore += assistantDraft()
+            createViewModel()
+            awaitState { it.drafts.size == 2 }
+
+            viewModel.editDraft(viewModel.uiState.value.drafts.first { it.id == 9 })
+            val mirror = viewModel.uiState.value.modal!!
+            assertEquals("Choose which of your wallets this moves, then save.", mirror.hint?.english())
+            assertNull(mirror.error)
+            viewModel.closeModal()
+
+            viewModel.editDraft(viewModel.uiState.value.drafts.first { it.id == 3 })
+            assertNull(viewModel.uiState.value.modal!!.hint)
+        }
 
     @Test
     fun `the locked fields ignore edits, my own leg does not`() = runBlocking {

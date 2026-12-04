@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,8 @@ class ContactLinkActions(
     val onCreate: () -> Unit,
     val onRevoke: () -> Unit,
     val onCut: () -> Unit,
+    /** "Create a new link" under a pending invitation: opens the name prompt. */
+    val onNewLink: () -> Unit = {},
 )
 
 /**
@@ -170,35 +173,22 @@ fun ContactLinkSection(
                 }
             }
             if (state.confirming) Hint(stringResource(R.string.contact_link_revoke_hint))
+            // Creating another replaces it (issue #92): the name prompt again.
+            if (state.replacing) {
+                Hint(stringResource(R.string.contact_link_new_hint))
+                InviteNamePrompt(state, actions)
+            } else {
+                TextButton(
+                    onClick = actions.onNewLink,
+                    enabled = !state.busy,
+                    modifier = Modifier.padding(top = 4.dp).testTag("contact-link-new"),
+                ) { Text(stringResource(R.string.contact_link_new)) }
+            }
         }
 
         else -> {
-            val nameError = state.fieldErrors[WalletFields.INVITE_NAME]
             Hint(stringResource(R.string.contact_link_invite_hint, wallet.name))
-            OutlinedTextField(
-                value = state.name,
-                onValueChange = { if (it.length <= INVITE_NAME_MAX) actions.onNameChange(it) },
-                label = { Text(stringResource(R.string.contact_link_invite_name)) },
-                singleLine = true,
-                isError = nameError != null,
-                supportingText = fieldErrorSupportingText(nameError),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { actions.onCreate() }),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("contact-link-name"),
-            )
-            Hint(stringResource(R.string.contact_link_invite_name_hint))
-            OutlinedButton(
-                onClick = actions.onCreate,
-                enabled = !state.busy,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("contact-link-create"),
-            ) {
-                Text(
-                    stringResource(
-                        if (state.busy) R.string.contact_link_invite_creating else R.string.contact_link_invite_create,
-                    ),
-                )
-            }
+            InviteNamePrompt(state, actions)
         }
     }
 
@@ -214,6 +204,37 @@ fun ContactLinkSection(
 
 /** The backend's limit on the name I go by (1..80 characters). */
 private const val INVITE_NAME_MAX = 80
+
+/** The name I go by and "Create invitation link": the first invitation's,
+ * and a new link's in place of a pending one. */
+@Composable
+private fun InviteNamePrompt(state: ContactLinkState, actions: ContactLinkActions) {
+    val nameError = state.fieldErrors[WalletFields.INVITE_NAME]
+    OutlinedTextField(
+        value = state.name,
+        onValueChange = { if (it.length <= INVITE_NAME_MAX) actions.onNameChange(it) },
+        label = { Text(stringResource(R.string.contact_link_invite_name)) },
+        singleLine = true,
+        isError = nameError != null,
+        supportingText = fieldErrorSupportingText(nameError),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { actions.onCreate() }),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("contact-link-name"),
+    )
+    Hint(stringResource(R.string.contact_link_invite_name_hint))
+    OutlinedButton(
+        onClick = actions.onCreate,
+        enabled = !state.busy,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("contact-link-create"),
+    ) {
+        Text(
+            stringResource(
+                if (state.busy) R.string.contact_link_invite_creating else R.string.contact_link_invite_create,
+            ),
+        )
+    }
+}
 
 @Composable
 private fun Hint(text: String) {

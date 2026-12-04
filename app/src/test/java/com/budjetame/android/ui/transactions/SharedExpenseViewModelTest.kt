@@ -6,6 +6,7 @@ import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.CategoryApi
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.RecurringCostApi
@@ -69,6 +70,10 @@ import org.junit.Test
  */
 class SharedExpenseViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -127,8 +132,9 @@ class SharedExpenseViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = ApiTransactionRepository(client.create(TransactionApi::class.java)),
             wallets = ApiWalletRepository(client.create(WalletApi::class.java)),
             categories = ApiCategoryRepository(client.create(CategoryApi::class.java)),
@@ -269,7 +275,7 @@ class SharedExpenseViewModelTest {
 
     private val modal get() = viewModel.uiState.value.modal!!
 
-    private val split get() = viewModel.uiState.value.splitView!!
+    private val sharedExpense get() = viewModel.uiState.value.sharedExpenseView!!
 
     // --- The switch ---
 
@@ -277,19 +283,19 @@ class SharedExpenseViewModelTest {
     fun `the switch is offered on a new Expense only, and picking another type turns it off`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        assertTrue(modal.splitOffered)
+        assertTrue(modal.sharedExpenseOffered)
 
-        viewModel.onSplitToggle()
-        assertNotNull(modal.split)
+        viewModel.sharedExpense.onToggle()
+        assertNotNull(modal.sharedExpense)
 
         viewModel.onTypeChange(TransactionType.INCOME)
-        assertNull(modal.split)
-        assertFalse(modal.splitOffered)
+        assertNull(modal.sharedExpense)
+        assertFalse(modal.sharedExpenseOffered)
         viewModel.onTypeChange(TransactionType.TRANSFER)
-        assertFalse(modal.splitOffered)
+        assertFalse(modal.sharedExpenseOffered)
         viewModel.onTypeChange(TransactionType.EXPENSE)
-        assertTrue(modal.splitOffered)
-        assertNull("picking Expense again does not turn it back on", modal.split)
+        assertTrue(modal.sharedExpenseOffered)
+        assertNull("picking Expense again does not turn it back on", modal.sharedExpense)
     }
 
     @Test
@@ -306,15 +312,15 @@ class SharedExpenseViewModelTest {
         awaitState { !it.loading && it.transactions.isNotEmpty() && it.drafts.isNotEmpty() }
 
         viewModel.openEdit(viewModel.uiState.value.transactions.single())
-        assertFalse(modal.splitOffered)
-        viewModel.onSplitToggle()
-        assertNull(modal.split)
+        assertFalse(modal.sharedExpenseOffered)
+        viewModel.sharedExpense.onToggle()
+        assertNull(modal.sharedExpense)
 
         viewModel.closeModal()
         viewModel.editDraft(viewModel.uiState.value.drafts.single())
-        assertFalse(modal.splitOffered)
-        viewModel.onSplitToggle()
-        assertNull(modal.split)
+        assertFalse(modal.sharedExpenseOffered)
+        viewModel.sharedExpense.onToggle()
+        assertNull(modal.sharedExpense)
     }
 
     @Test
@@ -325,15 +331,15 @@ class SharedExpenseViewModelTest {
         viewModel.onDescriptionChange("Pizza")
         viewModel.onWalletChange(11) // an Expense on a Contact Wallet
 
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         assertEquals("12,50", modal.amount)
         assertEquals("Pizza", modal.description)
         assertEquals("a Contact Wallet never pays: the first own Wallet does", 1, modal.walletId)
-        assertEquals(listOf(1, 2), split.payingWallets.map { it.id })
+        assertEquals(listOf(1, 2), sharedExpense.payingWallets.map { it.id })
 
         viewModel.onWalletChange(2)
-        viewModel.onSplitToggle()
-        assertNull(modal.split)
+        viewModel.sharedExpense.onToggle()
+        assertNull(modal.sharedExpense)
         assertEquals("12,50", modal.amount)
         assertEquals(2, modal.walletId)
     }
@@ -355,64 +361,64 @@ class SharedExpenseViewModelTest {
         createViewModel()
         awaitState { !it.loading && it.transactions.size == 3 }
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
 
         assertEquals(
             "frozen Gone is never offered",
             listOf("Carlo", "Luca", "Marco", "Chicca", "Anna"),
-            split.suggestions.map { it.name },
+            sharedExpense.suggestions.map { it.name },
         )
 
-        viewModel.onSplitAdd(17)
-        assertEquals(listOf("Luca", "Marco", "Chicca", "Anna", "Bea"), split.suggestions.map { it.name })
+        viewModel.sharedExpense.onAdd(17)
+        assertEquals(listOf("Luca", "Marco", "Chicca", "Anna", "Bea"), sharedExpense.suggestions.map { it.name })
     }
 
     @Test
     fun `a search by name adds the first match, clears the query and keeps chips in wallet order`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
 
-        viewModel.onSplitQueryChange("CA")
-        assertEquals(listOf("Chicca", "Luca", "Carlo"), split.matches.map { it.name })
-        viewModel.onSplitAddFirstMatch()
-        assertEquals("", modal.split!!.query)
+        viewModel.sharedExpense.onQueryChange("CA")
+        assertEquals(listOf("Chicca", "Luca", "Carlo"), sharedExpense.matches.map { it.name })
+        viewModel.sharedExpense.onAddFirstMatch()
+        assertEquals("", modal.sharedExpense!!.query)
 
-        viewModel.onSplitQueryChange("ar")
-        assertEquals("Chicca is in already", listOf("Marco", "Carlo"), split.matches.map { it.name })
-        viewModel.onSplitAdd(11)
+        viewModel.sharedExpense.onQueryChange("ar")
+        assertEquals("Chicca is in already", listOf("Marco", "Carlo"), sharedExpense.matches.map { it.name })
+        viewModel.sharedExpense.onAdd(11)
 
-        assertEquals("form order is wallet order, not add order", listOf("Marco", "Chicca"), split.people.map { it.wallet.name })
+        assertEquals("form order is wallet order, not add order", listOf("Marco", "Chicca"), sharedExpense.people.map { it.wallet.name })
 
-        viewModel.onSplitRemove(12)
-        assertEquals(listOf("Marco"), split.people.map { it.wallet.name })
+        viewModel.sharedExpense.onRemove(12)
+        assertEquals(listOf("Marco"), sharedExpense.people.map { it.wallet.name })
 
-        viewModel.onSplitQueryChange("zzz")
-        assertTrue(split.matches.isEmpty())
+        viewModel.sharedExpense.onQueryChange("zzz")
+        assertTrue(sharedExpense.matches.isEmpty())
     }
 
     @Test
     fun `the equal split is floored to the cent with the leftover cents one each, me first`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("10")
-        viewModel.onSplitAdd(14) // Luca
-        viewModel.onSplitAdd(11) // Marco
+        viewModel.sharedExpense.onAdd(14) // Luca
+        viewModel.sharedExpense.onAdd(11) // Marco
 
-        assertEquals(BigDecimal("3.34"), split.myShare)
-        assertEquals(listOf("Marco" to BigDecimal("3.33"), "Luca" to BigDecimal("3.33")), split.people.map { it.wallet.name to it.share })
+        assertEquals(BigDecimal("3.34"), sharedExpense.myShare)
+        assertEquals(listOf("Marco" to BigDecimal("3.33"), "Luca" to BigDecimal("3.33")), sharedExpense.people.map { it.wallet.name to it.share })
 
         viewModel.onAmountChange("0,05")
-        assertEquals(BigDecimal("0.02"), split.myShare)
-        assertEquals(listOf(BigDecimal("0.02"), BigDecimal("0.01")), split.people.map { it.share })
+        assertEquals(BigDecimal("0.02"), sharedExpense.myShare)
+        assertEquals(listOf(BigDecimal("0.02"), BigDecimal("0.01")), sharedExpense.people.map { it.share })
 
-        viewModel.onSplitIncludeMeChange(false)
-        assertNull(split.myShare)
-        assertEquals(listOf(BigDecimal("0.03"), BigDecimal("0.02")), split.people.map { it.share })
+        viewModel.sharedExpense.onIncludeMeChange(false)
+        assertNull(sharedExpense.myShare)
+        assertEquals(listOf(BigDecimal("0.03"), BigDecimal("0.02")), sharedExpense.people.map { it.share })
 
         viewModel.onAmountChange("0.01")
-        assertEquals("too small: no Shares shown", listOf(null, null), split.people.map { it.share })
+        assertEquals("too small: no Shares shown", listOf(null, null), sharedExpense.people.map { it.share })
     }
 
     // --- Save ---
@@ -422,12 +428,12 @@ class SharedExpenseViewModelTest {
         loaded()
         viewModel.openCreate()
         viewModel.onDateChange("2026-12-04")
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("10")
         viewModel.onDescriptionChange("  Dinner ")
         viewModel.onCategoryChange(7)
-        viewModel.onSplitAdd(14)
-        viewModel.onSplitAdd(11)
+        viewModel.sharedExpense.onAdd(14)
+        viewModel.sharedExpense.onAdd(11)
         viewModel.submit()
 
         awaitState { it.modal == null && it.transactions.size == 3 }
@@ -449,11 +455,11 @@ class SharedExpenseViewModelTest {
     fun `without me no Category is sent and only the Transfers are written`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("9")
         viewModel.onCategoryChange(7)
-        viewModel.onSplitIncludeMeChange(false)
-        viewModel.onSplitAdd(12)
+        viewModel.sharedExpense.onIncludeMeChange(false)
+        viewModel.sharedExpense.onAdd(12)
         viewModel.submit()
 
         awaitState { it.modal == null && it.transactions.size == 1 }
@@ -469,10 +475,10 @@ class SharedExpenseViewModelTest {
         sharedExpenseWarning = true
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onWalletChange(2)
         viewModel.onAmountChange("20")
-        viewModel.onSplitAdd(11)
+        viewModel.sharedExpense.onAdd(11)
         viewModel.submit()
 
         awaitState { it.modal == null }
@@ -486,7 +492,7 @@ class SharedExpenseViewModelTest {
         walletStore.removeAll { it.type != WalletType.CONTACT }
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("0.01")
         viewModel.submit()
 
@@ -498,7 +504,7 @@ class SharedExpenseViewModelTest {
             modal.fieldErrors.english(),
         )
 
-        viewModel.onSplitAdd(11)
+        viewModel.sharedExpense.onAdd(11)
         viewModel.submit()
         assertEquals(
             mapOf(
@@ -516,9 +522,9 @@ class SharedExpenseViewModelTest {
             """{"detail":"The paying Wallet must be one of your own, not a Contact Wallet","code":"paying_wallet.contact","params":{}}"""
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("20")
-        viewModel.onSplitAdd(11)
+        viewModel.sharedExpense.onAdd(11)
         viewModel.submit()
 
         awaitState { it.modal?.submitting == false && it.modal.error != null }
@@ -526,7 +532,7 @@ class SharedExpenseViewModelTest {
             "The wallet you paid with must be one of your own, not a Contact wallet.",
             modal.error?.english(),
         )
-        assertNotNull("the form stays open", modal.split)
+        assertNotNull("the form stays open", modal.sharedExpense)
     }
 
     // --- By amount: typed Shares (issue #91, web #154) ---
@@ -535,34 +541,34 @@ class SharedExpenseViewModelTest {
     fun `by amount shows what is left to assign, and I am in exactly when my Share is filled in`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("60")
-        viewModel.onSplitAdd(12) // Chicca
-        viewModel.onSplitAdd(11) // Marco
-        viewModel.onSplitTypedChange(true)
+        viewModel.sharedExpense.onAdd(12) // Chicca
+        viewModel.sharedExpense.onAdd(11) // Marco
+        viewModel.sharedExpense.onTypedChange(true)
 
-        assertTrue(split.typed)
-        assertFalse("no Share of mine typed: I am not in", split.includeMe)
-        assertNull("no Share is typed yet", split.leftToAssign)
+        assertTrue(sharedExpense.typed)
+        assertFalse("no Share of mine typed: I am not in", sharedExpense.includeMe)
+        assertNull("no Share is typed yet", sharedExpense.leftToAssign)
 
-        viewModel.onSplitShareChange(11, "20")
-        viewModel.onSplitShareChange(12, "10,50")
-        assertEquals(BigDecimal("29.50"), split.leftToAssign)
+        viewModel.sharedExpense.onShareChange(11, "20")
+        viewModel.sharedExpense.onShareChange(12, "10,50")
+        assertEquals(BigDecimal("29.50"), sharedExpense.leftToAssign)
 
-        viewModel.onSplitShareChange(null, "30")
-        assertTrue(split.includeMe)
-        assertEquals("30", split.myTypedShare)
-        assertEquals(listOf("20", "10,50"), split.people.map { it.typedShare })
-        assertEquals("it can go below zero", BigDecimal("-0.50"), split.leftToAssign)
+        viewModel.sharedExpense.onShareChange(null, "30")
+        assertTrue(sharedExpense.includeMe)
+        assertEquals("30", sharedExpense.myTypedShare)
+        assertEquals(listOf("20", "10,50"), sharedExpense.people.map { it.typedShare })
+        assertEquals("it can go below zero", BigDecimal("-0.50"), sharedExpense.leftToAssign)
 
-        viewModel.onSplitShareChange(12, "x")
-        assertNull("an invalid Share leaves nothing to count", split.leftToAssign)
+        viewModel.sharedExpense.onShareChange(12, "x")
+        assertNull("an invalid Share leaves nothing to count", sharedExpense.leftToAssign)
 
-        viewModel.onSplitTypedChange(false)
-        assertTrue("equally: the Me box again", split.includeMe)
-        assertEquals(listOf(BigDecimal("20.00"), BigDecimal("20.00")), split.people.map { it.share })
-        viewModel.onSplitTypedChange(true)
-        assertEquals("the typed Shares are kept", listOf("20", "x"), split.people.map { it.typedShare })
+        viewModel.sharedExpense.onTypedChange(false)
+        assertTrue("equally: the Me box again", sharedExpense.includeMe)
+        assertEquals(listOf(BigDecimal("20.00"), BigDecimal("20.00")), sharedExpense.people.map { it.share })
+        viewModel.sharedExpense.onTypedChange(true)
+        assertEquals("the typed Shares are kept", listOf("20", "x"), sharedExpense.people.map { it.typedShare })
     }
 
     @Test
@@ -570,15 +576,15 @@ class SharedExpenseViewModelTest {
         loaded()
         viewModel.openCreate()
         viewModel.onDateChange("2026-12-04")
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("60")
         viewModel.onCategoryChange(7)
-        viewModel.onSplitTypedChange(true)
-        viewModel.onSplitAdd(12)
-        viewModel.onSplitAdd(11)
-        viewModel.onSplitShareChange(12, "10")
-        viewModel.onSplitShareChange(11, "20,00")
-        viewModel.onSplitShareChange(null, "30")
+        viewModel.sharedExpense.onTypedChange(true)
+        viewModel.sharedExpense.onAdd(12)
+        viewModel.sharedExpense.onAdd(11)
+        viewModel.sharedExpense.onShareChange(12, "10")
+        viewModel.sharedExpense.onShareChange(11, "20,00")
+        viewModel.sharedExpense.onShareChange(null, "30")
         viewModel.submit()
 
         awaitState { it.modal == null && it.transactions.size == 3 }
@@ -597,12 +603,12 @@ class SharedExpenseViewModelTest {
     fun `typed Shares without mine send no Share of mine and no Category`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("15")
         viewModel.onCategoryChange(7)
-        viewModel.onSplitTypedChange(true)
-        viewModel.onSplitAdd(11)
-        viewModel.onSplitShareChange(11, "15")
+        viewModel.sharedExpense.onTypedChange(true)
+        viewModel.sharedExpense.onAdd(11)
+        viewModel.sharedExpense.onShareChange(11, "15")
         viewModel.submit()
 
         awaitState { it.modal == null && it.transactions.size == 1 }
@@ -617,23 +623,23 @@ class SharedExpenseViewModelTest {
     fun `someone added with no Share typed, and Shares that miss the amount, are Field Errors`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("60")
-        viewModel.onSplitTypedChange(true)
-        viewModel.onSplitAdd(11)
-        viewModel.onSplitAdd(12)
-        viewModel.onSplitShareChange(11, "20")
+        viewModel.sharedExpense.onTypedChange(true)
+        viewModel.sharedExpense.onAdd(11)
+        viewModel.sharedExpense.onAdd(12)
+        viewModel.sharedExpense.onShareChange(11, "20")
         viewModel.submit()
         assertEquals(
             mapOf(TransactionFields.PEOPLE to "Each share must be an amount above zero."),
             modal.fieldErrors.english(),
         )
 
-        viewModel.onSplitShareChange(12, "0")
+        viewModel.sharedExpense.onShareChange(12, "0")
         viewModel.submit()
         assertEquals("Each share must be an amount above zero.", modal.fieldErrors[TransactionFields.PEOPLE]?.english())
 
-        viewModel.onSplitShareChange(12, "35")
+        viewModel.sharedExpense.onShareChange(12, "35")
         viewModel.submit()
         assertEquals(
             mapOf(TransactionFields.PEOPLE to "The shares add up to €55.00, not €60.00."),
@@ -641,8 +647,8 @@ class SharedExpenseViewModelTest {
         )
 
         viewModel.onAmountChange("0.01")
-        viewModel.onSplitShareChange(11, "0.01")
-        viewModel.onSplitRemove(12)
+        viewModel.sharedExpense.onShareChange(11, "0.01")
+        viewModel.sharedExpense.onRemove(12)
         viewModel.submit()
         assertTrue("typed: no amount-too-small", modal.fieldErrors.isEmpty())
         awaitState { it.modal == null }
@@ -655,12 +661,12 @@ class SharedExpenseViewModelTest {
     fun `paid by lists me and my active Contact Wallets`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
 
-        assertNull("I paid", split.payer)
+        assertNull("I paid", sharedExpense.payer)
         assertEquals(
             listOf("Marco", "Chicca", "Luca", "Anna", "Bea", "Carlo"),
-            split.payers.map { it.name },
+            sharedExpense.payers.map { it.name },
         )
     }
 
@@ -670,15 +676,15 @@ class SharedExpenseViewModelTest {
             loaded()
             viewModel.openCreate()
             viewModel.onDateChange("2026-12-04")
-            viewModel.onSplitToggle()
+            viewModel.sharedExpense.onToggle()
             viewModel.onAmountChange("60")
             viewModel.onDescriptionChange("Cinema")
-            viewModel.onSplitAdd(11)
-            viewModel.onSplitPayerChange(12)
+            viewModel.sharedExpense.onAdd(11)
+            viewModel.sharedExpense.onPayerChange(12)
 
-            assertEquals(12, split.payer?.id)
+            assertEquals(12, sharedExpense.payer?.id)
             assertEquals("the total stays as typed", "60", modal.amount)
-            assertEquals("", split.ownShare)
+            assertEquals("", sharedExpense.ownShare)
 
             viewModel.submit()
             assertEquals(
@@ -687,7 +693,7 @@ class SharedExpenseViewModelTest {
                 modal.fieldErrors.english(),
             )
 
-            viewModel.onSplitOwnShareChange("20")
+            viewModel.sharedExpense.onOwnShareChange("20")
             viewModel.onCategoryChange(7)
             viewModel.submit()
 
@@ -708,25 +714,25 @@ class SharedExpenseViewModelTest {
     fun `switching Paid by back to me restores the full form as I left it`() = runBlocking {
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("60")
         viewModel.onWalletChange(2)
-        viewModel.onSplitTypedChange(true)
-        viewModel.onSplitAdd(11)
-        viewModel.onSplitShareChange(11, "60")
+        viewModel.sharedExpense.onTypedChange(true)
+        viewModel.sharedExpense.onAdd(11)
+        viewModel.sharedExpense.onShareChange(11, "60")
 
-        viewModel.onSplitPayerChange(14)
-        viewModel.onSplitOwnShareChange("12")
-        viewModel.onSplitPayerChange(null)
+        viewModel.sharedExpense.onPayerChange(14)
+        viewModel.sharedExpense.onOwnShareChange("12")
+        viewModel.sharedExpense.onPayerChange(null)
 
-        assertNull(split.payer)
+        assertNull(sharedExpense.payer)
         assertEquals("60", modal.amount)
         assertEquals(2, modal.walletId)
-        assertTrue(split.typed)
-        assertEquals(listOf(11 to "60"), split.people.map { it.wallet.id to it.typedShare })
+        assertTrue(sharedExpense.typed)
+        assertEquals(listOf(11 to "60"), sharedExpense.people.map { it.wallet.id to it.typedShare })
 
-        viewModel.onSplitPayerChange(14)
-        assertEquals("my Share as I typed it", "12", split.ownShare)
+        viewModel.sharedExpense.onPayerChange(14)
+        assertEquals("my Share as I typed it", "12", sharedExpense.ownShare)
     }
 
     @Test
@@ -736,19 +742,19 @@ class SharedExpenseViewModelTest {
             """"params":{"sum":"55.00","amount":"60.00"}}"""
         loaded()
         viewModel.openCreate()
-        viewModel.onSplitToggle()
+        viewModel.sharedExpense.onToggle()
         viewModel.onAmountChange("60")
-        viewModel.onSplitTypedChange(true)
-        viewModel.onSplitAdd(11)
-        viewModel.onSplitShareChange(11, "60")
+        viewModel.sharedExpense.onTypedChange(true)
+        viewModel.sharedExpense.onAdd(11)
+        viewModel.sharedExpense.onShareChange(11, "60")
         viewModel.submit()
         awaitState { it.modal?.submitting == false && it.modal.error != null }
         assertEquals("The shares add up to €55.00, not €60.00.", modal.error?.english())
 
         sharedExpenseRefusal =
             """{"detail":"Someone else who paid is one of your Contact Wallets","code":"shared_expense.payer_not_contact","params":{}}"""
-        viewModel.onSplitPayerChange(11)
-        viewModel.onSplitOwnShareChange("5")
+        viewModel.sharedExpense.onPayerChange(11)
+        viewModel.sharedExpense.onOwnShareChange("5")
         viewModel.submit()
         awaitState { it.modal?.submitting == false && it.modal.error?.english()?.startsWith("Someone") == true }
         assertEquals("Someone else who paid must be one of your Contact wallets.", modal.error?.english())
@@ -771,10 +777,10 @@ class SharedExpenseViewModelTest {
         assertEquals("Dinner", modal.description)
         assertEquals(2, modal.walletId)
         assertEquals(7, modal.categoryId)
-        assertTrue(split.typed)
-        assertEquals("30.00", split.myTypedShare)
-        assertEquals(listOf(11 to "20.00", 12 to "10.00"), split.people.map { it.wallet.id to it.typedShare })
-        assertEquals(BigDecimal("0.00"), split.leftToAssign)
+        assertTrue(sharedExpense.typed)
+        assertEquals("30.00", sharedExpense.myTypedShare)
+        assertEquals(listOf(11 to "20.00", 12 to "10.00"), sharedExpense.people.map { it.wallet.id to it.typedShare })
+        assertEquals(BigDecimal("0.00"), sharedExpense.leftToAssign)
 
         viewModel.closeModal()
         viewModel.openSharedExpense(
@@ -783,10 +789,10 @@ class SharedExpenseViewModelTest {
                 contactWalletIds = emptyList(), includeMe = true, paidByWalletId = 14,
             ),
         )
-        assertEquals(14, split.payer?.id)
-        assertEquals("20.00", split.ownShare)
+        assertEquals(14, sharedExpense.payer?.id)
+        assertEquals("20.00", sharedExpense.ownShare)
         assertEquals("", modal.amount)
-        assertFalse(split.typed)
+        assertFalse(sharedExpense.typed)
         assertEquals("my first own Wallet waits for switching back to me", 1, modal.walletId)
     }
 }

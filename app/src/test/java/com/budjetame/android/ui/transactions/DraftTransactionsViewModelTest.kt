@@ -4,7 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.budjetame.android.MainDispatcherRule
 import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.CategoryApi
-import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.RecurringCostApi
@@ -63,6 +63,10 @@ import org.junit.Test
  */
 class DraftTransactionsViewModelTest {
 
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
+
     @get:Rule
     val mainRule = MainDispatcherRule()
 
@@ -108,8 +112,9 @@ class DraftTransactionsViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = ApiTransactionRepository(client.create(TransactionApi::class.java)),
             wallets = ApiWalletRepository(client.create(WalletApi::class.java)),
             categories = ApiCategoryRepository(client.create(CategoryApi::class.java)),
@@ -293,7 +298,7 @@ class DraftTransactionsViewModelTest {
         }
 
         draftStore.add(draft(3))
-        DataVersion.bump()
+        dataVersion.bump()
 
         awaitState { state -> state.drafts.map { it.id } == listOf(3) }
     }
@@ -497,22 +502,10 @@ class DraftTransactionsViewModelTest {
         )
         createViewModel()
         awaitState { it.drafts.isNotEmpty() }
-        // The Drafts answering says nothing about the load's other fetches:
-        // they run concurrently and can reach the server later. Wait for the
-        // whole set (ledger, wallets, categories, both Recurring lists,
-        // Drafts) before counting, or a late one reads as a new request.
-        val loadPaths = listOf(
-            "/api/transactions",
-            "/api/wallets",
-            "/api/categories",
-            "/api/recurring-costs",
-            "/api/recurring-incomes",
-            "/api/draft-transactions",
-        )
-        withTimeout(5_000) {
-            while (loadPaths.any { callsTo("GET", it).isEmpty() }) delay(10)
-        }
-        val before = calls.size
+        // Only the Draft's own requests count: Approve, Discard, and a Drafts
+        // refetch a request would trigger. (Opening any form refreshes the
+        // Recurring lists, which says nothing about the Draft.)
+        val draftListsBefore = callsTo("GET", "/api/draft-transactions").size
 
         viewModel.editDraft(viewModel.uiState.value.drafts.single())
 
@@ -527,7 +520,9 @@ class DraftTransactionsViewModelTest {
         assertEquals("", modal.date)
         assertEquals(emptyMap<String, String>(), modal.fieldErrors)
         assertNull(modal.error)
-        assertEquals(before, calls.size)
+        assertTrue(callsTo("POST", "/api/draft-transactions/4/approve").isEmpty())
+        assertTrue(calls.none { it.path.startsWith("/api/draft-transactions") && it.method != "GET" })
+        assertEquals(draftListsBefore, callsTo("GET", "/api/draft-transactions").size)
 
         viewModel.onDateChange("2026-11-17")
         assertEquals("2026-11-17", viewModel.uiState.value.modal?.date)

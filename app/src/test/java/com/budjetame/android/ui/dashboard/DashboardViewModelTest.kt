@@ -6,7 +6,7 @@ import com.budjetame.android.data.api.BudgetDto
 import com.budjetame.android.data.api.CategorySliceDto
 import com.budjetame.android.data.api.DashboardApi
 import com.budjetame.android.data.api.DashboardSummaryDto
-import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.IntervalUnit
 import com.budjetame.android.data.api.MonthBucketDto
 import com.budjetame.android.data.api.RecurringCostApi
@@ -54,6 +54,10 @@ import org.junit.Test
  * The month clock is injected for determinism.
  */
 class DashboardViewModelTest {
+
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
 
     @get:Rule
     val mainRule = MainDispatcherRule()
@@ -121,9 +125,10 @@ class DashboardViewModelTest {
     }
 
     private fun createViewModel() {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         val repository = ApiDashboardRepository(client.create(DashboardApi::class.java))
         viewModel = DashboardViewModel(
+            dataVersion = dataVersion,
             dashboard = repository,
             recurringCosts = ApiRecurringCostRepository(client.create(RecurringCostApi::class.java)),
             recurringIncomes = ApiRecurringIncomeRepository(client.create(RecurringIncomeApi::class.java)),
@@ -540,7 +545,7 @@ class DashboardViewModelTest {
         // write anywhere; the screen re-fetches every card in the
         // background (the refetched states equal the held ones, so the
         // request counts are the observable).
-        DataVersion.bump()
+        dataVersion.bump()
         withTimeout(5_000) {
             while (months().size < 2 || budgetCalls() < 2 || trendCalls().size < 2 ||
                 recurringListCalls() < 4
@@ -604,7 +609,7 @@ class DashboardViewModelTest {
         assertNull(viewModel.uiState.value.budget)
 
         failBudget = false
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.budget != null && it.budgetError == null }
     }
 
@@ -664,7 +669,7 @@ class DashboardViewModelTest {
         // The account's first Recurring definition is created elsewhere:
         // the card comes back without a restart (ADR-0002).
         recurringIncomes += incomeDto(id = 1, name = "Salary")
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.hasDefinitions == true }
     }
 
@@ -675,7 +680,7 @@ class DashboardViewModelTest {
         awaitState { it.hasDefinitions == true }
 
         failRecurringCosts = true
-        DataVersion.bump()
+        dataVersion.bump()
         awaitRecurringLists(count = 4)
 
         assertEquals(true, viewModel.uiState.value.hasDefinitions)
@@ -799,7 +804,7 @@ class DashboardViewModelTest {
         assertNull(viewModel.uiState.value.trend)
 
         failTrend = false
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.trend != null && it.trendError == null }
     }
 

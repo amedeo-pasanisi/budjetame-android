@@ -188,6 +188,29 @@ class ContactLinkViewModelTest {
     }
 
     @Test
+    fun `while an invitation is pending, a new link asks for the name again, starting from the one I went by`() =
+        runBlocking {
+            store.add(contact(1, "Chicca").copy(invitation = InvitationDto("old", "Ame")))
+            createViewModel()
+            openEditOf(1)
+            assertFalse(viewModel.uiState.value.modal!!.contactLink.replacing)
+
+            viewModel.onNewInvitationTap()
+
+            val prompt = viewModel.uiState.value.modal!!.contactLink
+            assertTrue(prompt.replacing)
+            assertEquals("Ame", prompt.name)
+            assertTrue(writes().isEmpty())
+
+            viewModel.onInviteNameChange("Amedeo")
+            viewModel.onCreateInvitation()
+            awaitState { it.modal?.wallet?.invitation?.token == "tok/1" }
+
+            assertEquals("Amedeo", viewModel.uiState.value.modal?.wallet?.invitation?.inviter_name)
+            assertFalse("the new link shows, the prompt closes", viewModel.uiState.value.modal!!.contactLink.replacing)
+        }
+
+    @Test
     fun `a refused create says the server's rule through the catalog`() = runBlocking {
         store.add(contact(1, "Chicca"))
         refusalStatus = 422

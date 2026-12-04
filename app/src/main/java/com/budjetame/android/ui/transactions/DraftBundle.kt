@@ -7,8 +7,6 @@ import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.WalletType
 import com.budjetame.android.data.transaction.SharedExpenseDraft
 import com.budjetame.android.ui.common.UiText
-import com.budjetame.android.ui.common.parseAmountInput
-import java.math.BigDecimal
 
 /*
  * A Shared Expense the Assistant wrote (issue #98, web #161, CONTEXT.md):
@@ -129,8 +127,7 @@ private fun bundleCardOf(
  * [contacts] is the form's list (active Contact Wallets, wallet order).
  */
 fun sharedExpenseStartOf(lines: List<DraftTransactionDto>, contacts: List<WalletDto>): SharedExpenseDraft {
-    val cents = { amount: String? -> amount?.let(::parseAmountInput)?.let(::amountCents) ?: 0L }
-    val text = { c: Long -> BigDecimal.valueOf(c, 2).toPlainString() }
+    val cents = { amount: String? -> centsOf(amount) ?: 0L }
     val first = lines.firstOrNull()
     val transfers = lines.filter { it.type == TransactionType.TRANSFER }
     val mine = lines.firstOrNull { it.type != TransactionType.TRANSFER }
@@ -153,16 +150,16 @@ fun sharedExpenseStartOf(lines: List<DraftTransactionDto>, contacts: List<Wallet
     val shareOf = known.associate { it.destination_wallet_id!! to cents(it.amount) }
     val inOrder = listOfNotNull(mine?.let { cents(it.amount) }) + ids.map { shareOf[it] ?: 0L }
     val equal = known.size == transfers.size && inOrder.isNotEmpty() &&
-        splitEqually(total, inOrder.size) == inOrder
+        equalShares(total, inOrder.size) == inOrder
     return SharedExpenseDraft(
         date = first?.date.orEmpty(),
-        amount = if (lines.any { it.amount == null }) "" else text(total),
+        amount = if (lines.any { it.amount == null }) "" else centsText(total),
         description = first?.description,
         walletId = mine?.wallet_id ?: transfers.firstOrNull()?.source_wallet_id,
         categoryId = mine?.category_id,
         contactWalletIds = ids,
         includeMe = mine != null,
-        myShare = if (!equal && mine != null) text(cents(mine.amount)) else null,
-        contactShares = if (equal) null else ids.map { text(shareOf[it] ?: 0L) },
+        myShare = if (!equal && mine != null) centsText(cents(mine.amount)) else null,
+        contactShares = if (equal) null else ids.map { centsText(shareOf[it] ?: 0L) },
     )
 }

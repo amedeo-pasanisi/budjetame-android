@@ -7,7 +7,7 @@ import com.budjetame.android.data.api.CategoryApi
 import com.budjetame.android.data.api.CategoryCreateRequest
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
-import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionApi
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.IntervalUnit
@@ -118,6 +118,10 @@ private const val PIN_TAKEN = "This Occurrence was already paid by another Trans
  * verbatim; the write bodies must carry exactly the type's fields).
  */
 class TransactionsViewModelTest {
+
+    /** This test's own data version (ADR-0002): a late write of another
+     * test bumps the app's one, never this. */
+    private val dataVersion = DataVersionClock()
 
     @get:Rule
     val mainRule = MainDispatcherRule()
@@ -233,7 +237,7 @@ class TransactionsViewModelTest {
         seed: LedgerJump? = null,
         undo: UndoSink = UndoSink.None,
     ) {
-        val client = ApiClient(server.url("/api/").toString()) { null }
+        val client = ApiClient(server.url("/api/").toString(), dataVersion) { null }
         val transactions = ApiTransactionRepository(client.create(TransactionApi::class.java))
         transactionsRepository = transactions
         val wallets = ApiWalletRepository(client.create(WalletApi::class.java))
@@ -244,6 +248,7 @@ class TransactionsViewModelTest {
         recurringCostsRepository = recurringCosts
         recurringIncomesRepository = recurringIncomes
         viewModel = TransactionsViewModel(
+            dataVersion = dataVersion,
             transactions = transactions,
             wallets = wallets,
             categories = categories,
@@ -2038,7 +2043,7 @@ class TransactionsViewModelTest {
         // A write elsewhere (the Recurring tab creating a definition) bumps
         // the data version; the background reload refreshes the options too.
         seedRecurringCosts(recurringCost(1, "Rent"), recurringCost(2, "Gym"))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.recurringCosts.any { c -> c.name == "Gym" } }
     }
 
@@ -2503,7 +2508,7 @@ class TransactionsViewModelTest {
         awaitLoaded()
 
         listStatus = 500
-        DataVersion.bump()
+        dataVersion.bump()
         withTimeout(5_000) {
             while (listCalls().size < 2) delay(10)
         }
@@ -3031,7 +3036,7 @@ class TransactionsViewModelTest {
 
         updateStatus = 500
         seedTransactions(transaction(1, TransactionType.EXPENSE, "5.00", "2026-08-01", walletId = 1))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.transactions.any { t -> t.id == 1 } }
         viewModel.openEdit(viewModel.uiState.value.transactions.first { it.id == 1 })
         viewModel.onAmountChange("6.00")
@@ -3204,7 +3209,7 @@ class TransactionsViewModelTest {
         // A write elsewhere (the Recurring tab creating a definition) bumps
         // the data version; the background reload refreshes the picker too.
         seedRecurringCosts(recurringCost(1, "Rent"))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.recurringCosts.any { cost -> cost.name == "Rent" } }
     }
 
@@ -3392,7 +3397,7 @@ class TransactionsViewModelTest {
         // A write elsewhere (the Recurring tab creating a definition) bumps
         // the data version; the background reload refreshes the picker too.
         seedRecurringIncomes(recurringIncome(1, "Salary"))
-        DataVersion.bump()
+        dataVersion.bump()
         awaitState { it.recurringIncomes.any { income -> income.name == "Salary" } }
     }
 

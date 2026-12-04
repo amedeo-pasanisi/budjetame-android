@@ -408,18 +408,18 @@ fun TransactionsScreen(
             onOpenLocationPicker = viewModel::onOpenLocationPicker,
             onCloseLocationPicker = viewModel::onLocationPickerCancel,
             onOpenMapLink = { url -> openMapLink(context, url) },
-            splitView = state.splitView,
-            splitActions = SplitActions(
-                onToggle = viewModel::onSplitToggle,
-                onIncludeMeChange = viewModel::onSplitIncludeMeChange,
-                onQueryChange = viewModel::onSplitQueryChange,
-                onAdd = viewModel::onSplitAdd,
-                onAddFirstMatch = viewModel::onSplitAddFirstMatch,
-                onRemove = viewModel::onSplitRemove,
-                onPayerChange = viewModel::onSplitPayerChange,
-                onTypedChange = viewModel::onSplitTypedChange,
-                onShareChange = viewModel::onSplitShareChange,
-                onOwnShareChange = viewModel::onSplitOwnShareChange,
+            sharedExpenseView = state.sharedExpenseView,
+            sharedExpenseActions = SharedExpenseActions(
+                onToggle = viewModel.sharedExpense::onToggle,
+                onIncludeMeChange = viewModel.sharedExpense::onIncludeMeChange,
+                onQueryChange = viewModel.sharedExpense::onQueryChange,
+                onAdd = viewModel.sharedExpense::onAdd,
+                onAddFirstMatch = viewModel.sharedExpense::onAddFirstMatch,
+                onRemove = viewModel.sharedExpense::onRemove,
+                onPayerChange = viewModel.sharedExpense::onPayerChange,
+                onTypedChange = viewModel.sharedExpense::onTypedChange,
+                onShareChange = viewModel.sharedExpense::onShareChange,
+                onOwnShareChange = viewModel.sharedExpense::onOwnShareChange,
             ),
         )
     }
@@ -564,10 +564,10 @@ private fun Ledger(
                             onDiscard = viewModel::discardDraft,
                             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                             bundleActions = BundleCardActions(
-                                onWalletChange = viewModel::onBundleWalletChange,
-                                onCategoryChange = viewModel::onBundleCategoryChange,
-                                onApprove = viewModel::approveBundle,
-                                onDiscard = viewModel::discardBundle,
+                                onWalletChange = viewModel.bundles::onWalletChange,
+                                onCategoryChange = viewModel.bundles::onCategoryChange,
+                                onApprove = viewModel.bundles::approve,
+                                onDiscard = viewModel.bundles::discard,
                             ),
                         )
                     }

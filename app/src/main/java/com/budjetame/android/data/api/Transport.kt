@@ -27,8 +27,11 @@ import java.util.concurrent.TimeUnit
  * The global cache clock (ADR-0002, mirroring the web app's ADR-0022): every
  * successful write through the transport bumps the version, and screens
  * re-fetch in the background when it changes. Failed writes never bump.
+ * The app runs on the one [DataVersion]; a test hands its own clock to the
+ * [ApiClient] and the ViewModels it builds, so a late write of another test
+ * can never bump it.
  */
-object DataVersion {
+open class DataVersionClock {
     private val _version = MutableStateFlow(0L)
     val version: StateFlow<Long> = _version.asStateFlow()
 
@@ -38,6 +41,9 @@ object DataVersion {
 
     fun current(): Long = _version.value
 }
+
+/** The app's one data version (ADR-0002). */
+object DataVersion : DataVersionClock()
 
 /**
  * A non-OK API response, carrying the backend's `detail` when it had one —
@@ -129,7 +135,13 @@ private fun detailMessage(detail: JsonObject): String? {
  * token, the write-bump rule (ADR-0002), and JSON configuration. Resource
  * modules go through the Retrofit services this client creates.
  */
-class ApiClient(baseUrl: String, tokenProvider: () -> String?) {
+class ApiClient(
+    baseUrl: String,
+    /** The clock a successful write bumps: the app's one, unless a test
+     * isolates its own. */
+    private val dataVersion: DataVersionClock = DataVersion,
+    tokenProvider: () -> String?,
+) {
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -170,7 +182,7 @@ class ApiClient(baseUrl: String, tokenProvider: () -> String?) {
             // during Verification would look like a write.
             val isExempt = request.url.encodedPath in WRITE_EXEMPT_PATHS
             if (response.isSuccessful && request.method != "GET" && !isExempt) {
-                DataVersion.bump()
+                dataVersion.bump()
             }
             response
         }

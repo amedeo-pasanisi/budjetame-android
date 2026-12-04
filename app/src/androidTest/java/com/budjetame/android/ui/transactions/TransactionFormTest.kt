@@ -248,7 +248,7 @@ class TransactionFormTest {
         )
         setForm(
             TransactionsViewModel.ModalState(
-                editing = transaction,
+                mode = TransactionFormMode.Edit(transaction),
                 type = TransactionType.EXPENSE,
                 amount = "5.00",
                 date = "2026-08-01",
