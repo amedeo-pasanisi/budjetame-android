@@ -59,6 +59,14 @@
     <string name="drafts_missing_destination">Destination missing</string>
     <string name="drafts_approve">Approve</string>
     <string name="drafts_discard">Discard</string>
+    <!-- Mirroring (issue #93, web #156) -->
+    <string name="drafts_mirror">%1$s recorded this with you</string>
+    <string name="drafts_no_discard">No Discard. Wrong? Talk to %1$s: only they can correct or delete it.</string>
+    <string name="drafts_mirror_pick_wallet">Choose which of your wallets this moves, then save.</string>
+    <string name="drafts_mirror_pick_category">Choose your category for this share, then save.</string>
+    <string name="transactions_mirror_pending">Their side: pending</string>
+    <string name="transactions_mirror_approved">Their side: approved</string>
+    <string name="transactions_mirror_twin">Mirror of their transaction</string>
     <!-- Built by the ViewModel (issue #71). -->
     <string name="transactions_empty">Nothing here yet.</string>
     <string name="transactions_empty_search">No transactions match your search.</string>

@@ -8,6 +8,8 @@ import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.DataVersion
 import com.budjetame.android.data.api.DraftTransactionDto
+import com.budjetame.android.data.api.MirrorOwnLeg
+import com.budjetame.android.data.api.MirrorSide
 import com.budjetame.android.data.api.RecurringCostDto
 import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.TransactionDto
@@ -15,6 +17,10 @@ import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.WalletType
 import com.budjetame.android.data.api.categoryType
+import com.budjetame.android.data.api.isMirror
+import com.budjetame.android.data.api.mirrorOwnLeg
+import com.budjetame.android.data.api.mirrorSide
+import com.budjetame.android.data.api.offersDiscard
 import com.budjetame.android.data.api.transactionType
 import com.budjetame.android.data.category.CategoryGateway
 import com.budjetame.android.data.drafttransaction.DraftTransactionGateway
@@ -303,6 +309,19 @@ class TransactionsViewModel(
         val isEditing: Boolean get() = editing != null
 
         val isTransfer: Boolean get() = type == TransactionType.TRANSFER
+
+        /** True when the form completes a mirrored Draft (issue #93, web
+         * #156): its type, amount, date and Contact Wallet are fixed; only
+         * [mirrorOwnLeg] (and Category, Recurring link, Description,
+         * Location) are mine to set. */
+        val fixedByMirror: Boolean get() = approving?.isMirror == true
+
+        /** The Transfer leg of a mirrored Draft that is mine to choose. */
+        val mirrorOwnLeg: MirrorOwnLeg? get() = approving?.mirrorOwnLeg
+
+        /** The other side of the edited Transaction, when it is half of a
+         * live mirrored pair (issue #93). */
+        val mirrorSide: MirrorSide? get() = editing?.mirrorSide
 
         val busy: Boolean get() = submitting || deleting
 
@@ -682,7 +701,7 @@ class TransactionsViewModel(
     fun onTypeChange(value: TransactionType) {
         if (value == TransactionType.OPENING_BALANCE) return
         updateModal { modal ->
-            if (modal.isEditing) {
+            if (modal.isEditing || modal.fixedByMirror) {
                 modal
             } else {
                 val active = activeWallets(_uiState.value.wallets)
@@ -721,17 +740,33 @@ class TransactionsViewModel(
         }
     }
 
-    fun onAmountChange(value: String) = updateModal { it.copy(amount = value, error = null) }
+    // A mirrored Draft's fixed fields (issue #93) ignore edits: the form
+    // shows them disabled, and the server would refuse a change anyway.
 
-    fun onDateChange(value: String) = updateModal { it.copy(date = value, error = null) }
+    fun onAmountChange(value: String) =
+        updateModal { if (it.fixedByMirror) it else it.copy(amount = value, error = null) }
 
-    fun onWalletChange(walletId: Int) = updateModal { it.copy(walletId = walletId, error = null) }
+    fun onDateChange(value: String) =
+        updateModal { if (it.fixedByMirror) it else it.copy(date = value, error = null) }
 
-    fun onSourceWalletChange(walletId: Int) =
-        updateModal { it.copy(sourceWalletId = walletId, error = null) }
+    fun onWalletChange(walletId: Int) =
+        updateModal { if (it.fixedByMirror) it else it.copy(walletId = walletId, error = null) }
 
-    fun onDestinationWalletChange(walletId: Int) =
-        updateModal { it.copy(destinationWalletId = walletId, error = null) }
+    fun onSourceWalletChange(walletId: Int) = updateModal {
+        if (it.fixedByMirror && it.mirrorOwnLeg != MirrorOwnLeg.SOURCE) {
+            it
+        } else {
+            it.copy(sourceWalletId = walletId, error = null)
+        }
+    }
+
+    fun onDestinationWalletChange(walletId: Int) = updateModal {
+        if (it.fixedByMirror && it.mirrorOwnLeg != MirrorOwnLeg.DESTINATION) {
+            it
+        } else {
+            it.copy(destinationWalletId = walletId, error = null)
+        }
+    }
 
     fun onCategoryChange(categoryId: Int?) = updateModal { it.copy(categoryId = categoryId, error = null) }
 
@@ -1123,7 +1158,7 @@ class TransactionsViewModel(
                 // form opens pre-filled with the rule in its banner, and its
                 // Save goes back through Approve.
                 if (error.status == 422) {
-                    openDraftForm(draft, approveRuleMessage(error))
+                    openDraftForm(draft, draftApproveRuleMessage(draft, error))
                 } else {
                     onDraftApproveFailed()
                 }
@@ -1149,6 +1184,9 @@ class TransactionsViewModel(
      * puts the row back where it was, with a message.
      */
     fun discardDraft(draft: DraftTransactionDto) {
+        // A mirrored Draft has no Discard (issue #93): the block offers none,
+        // and the server would refuse it (`draft.no_discard`).
+        if (!draft.offersDiscard) return
         _uiState.update { state ->
             state.copy(draftError = null, drafts = state.drafts.filterNot { it.id == draft.id })
         }
@@ -1190,7 +1228,34 @@ class TransactionsViewModel(
         _uiState.update { state ->
             val active = activeWallets(state.wallets)
             val offered = { id: Int? -> id?.takeIf { wanted -> active.any { it.id == wanted } } }
-            val form = ModalState(
+            val ownDefault = spendableWallets(state.wallets).firstOrNull()?.id
+            // A mirrored Draft (issue #93) keeps the other person's Contact
+            // Wallet as sent; the leg left to me starts on a Wallet of my own.
+            val form = if (draft.isMirror) {
+                ModalState(
+                    approving = draft,
+                    type = type,
+                    amount = draft.amount.orEmpty(),
+                    date = draft.date.orEmpty(),
+                    walletId = if (transfer) null else draft.wallet_id,
+                    sourceWalletId = when {
+                        !transfer -> null
+                        draft.mirrorOwnLeg == MirrorOwnLeg.SOURCE -> offered(draft.source_wallet_id) ?: ownDefault
+                        else -> draft.source_wallet_id
+                    },
+                    destinationWalletId = when {
+                        !transfer -> null
+                        draft.mirrorOwnLeg == MirrorOwnLeg.DESTINATION ->
+                            offered(draft.destination_wallet_id) ?: ownDefault
+                        else -> draft.destination_wallet_id
+                    },
+                    categoryId = if (transfer) null else draft.category_id,
+                    recurringCostId = draft.recurring_cost_id,
+                    recurringIncomeId = draft.recurring_income_id,
+                    description = draft.description.orEmpty(),
+                    error = error,
+                )
+            } else ModalState(
                 approving = draft,
                 type = type,
                 amount = draft.amount.orEmpty(),
@@ -1263,7 +1328,7 @@ class TransactionsViewModel(
                     it.copy(
                         submitting = false,
                         error = if (error.status == 422) {
-                            approveRuleMessage(error)
+                            draftApproveRuleMessage(draft, error)
                         } else {
                             DRAFT_APPROVE_ERROR
                         },
@@ -1453,6 +1518,19 @@ class TransactionsViewModel(
     /** The message a 422 from Approve carries: the rule its code names
      * (web #152), else the backend's `detail` through the error catalogue,
      * else the shared validation copy. */
+    /** A refused Approve's banner: a mirrored Draft (issue #93, web #156)
+     * says the rule by its code, else what is left to do — pick my own
+     * Wallet, or for one with no own leg, my Category; any other Draft says
+     * the ledger's message, as the Transaction form does. */
+    private fun draftApproveRuleMessage(draft: DraftTransactionDto, error: ApiException): UiText =
+        if (draft.isMirror) {
+            error.ruleMessage() ?: UiText.of(
+                if (draft.mirrorOwnLeg == null) R.string.drafts_mirror_pick_category else R.string.drafts_mirror_pick_wallet,
+            )
+        } else {
+            approveRuleMessage(error)
+        }
+
     private fun approveRuleMessage(error: ApiException): UiText =
         error.ruleMessage() ?: error.detail?.let(::serverMessage) ?: UiText.of(R.string.errors_check_fields)
 

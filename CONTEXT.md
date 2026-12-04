@@ -165,7 +165,7 @@ The act of editing a Preview row — date, amount, type, wallet(s), category, de
 _Avoid_: fixing rows
 
 **Draft Transaction**:
-A stored, unapproved record of a money movement produced by the Assistant: the same fields a Transaction carries, any of which may still be missing, scoped to the Account like everything else. It is not a Transaction: it counts toward no Balance, Net Worth or Budget, appears in no dashboard figure or Export, and takes no part in the Duplicate check. It sits pinned above the ledger on the Transactions tab, its missing fields marked, until it is Approved or Discarded. Not to be confused with an Import Draft, which is the unconfirmed state of an import.
+A stored, unapproved record of a money movement produced by the Assistant or by Mirroring: the same fields a Transaction carries, any of which may still be missing, scoped to the Account like everything else. It is not a Transaction: it counts toward no Balance, Net Worth or Budget, appears in no dashboard figure or Export, and takes no part in the Duplicate check. It sits pinned above the ledger on the Transactions tab, its missing fields marked, until it is Approved or Discarded — or, when it came from another Account, until it is Approved or withdrawn by whoever caused it, since that kind can never be Discarded. Not to be confused with an Import Draft, which is the unconfirmed state of an import.
 _Avoid_: draft, pending transaction, voice note, unconfirmed transaction, suggestion
 
 **Approve**:
@@ -173,8 +173,12 @@ The one tap that turns a Draft Transaction into a Transaction through the same r
 _Avoid_: confirm, save, accept, promote
 
 **Discard**:
-The removal of a Draft Transaction without creating anything, at once and with no Undo. Nothing it referred to changes.
+The removal of a Draft Transaction without creating anything, at once and with no Undo. Nothing it referred to changes. Only what the Account's own Assistant wrote can be Discarded: a mirrored Draft Transaction has no Discard.
 _Avoid_: delete, reject, cancel
+
+**Mirroring**:
+What a Contact link does: a Transaction one Account records on its linked Contact Wallet is proposed to the other Account as a Draft Transaction on the Contact Wallet it holds in return, so the two Balances stay in step. Nothing enters the other ledger before that Account's Approve. The mirrored Draft Transaction is pinned with the Assistant's, names who recorded it, and keeps its type, amount, date and Contact Wallet: only the Wallet of one's own is to pick (web ADR-0039).
+_Avoid_: sync, sharing, copy
 
 **Undo**:
 The 10-second window after deleting a Transaction, a Frozen Wallet or a frozen Recurring definition in which that deletion can be reversed. A delete is a single tap; one stack of up to three entries (newest first) sits above the bottom bar on every tab, each naming what was deleted and running its own countdown, and tapping Undo re-creates the very same entity — same id; for a Transaction the same date and Recurring pin, for a Wallet or definition still frozen. If the pinned Occurrence was already paid in the meantime, or the deleted Wallet's or definition's name was taken, the undo fails with the server's message rather than re-linking or renaming. The window is client-enforced and dies with the app process.
@@ -238,6 +242,9 @@ _Avoid_: language setting, regional format, i18n setting
 - Imports never set the link.
 - An Export never carries the link either: an exported row has no Recurring link and no Place — coordinates only — and Opening Balance Transactions are not exported.
 - All data is scoped to its owning Account; foreign data gets a 403.
+- A mirrored Draft Transaction can only be Approved or left pending — never Discarded. Whoever disagrees with it talks to the person who entered it, and that person corrects or deletes what they entered.
+- Every Transfer or Expense an Account records on a linked Contact Wallet is mirrored; the server decides what is mirrored and the app creates no mirror. An Expense on the Contact Wallet (the contact paid) arrives as a Transfer to the receiver's Contact Wallet with its Description, the Wallet that paid left to choose; a Transfer typed by hand arrives with its date and amount only. Category and Geographic Location never travel. Transactions recorded before the link was made, imports, and Transfers between two Contact Wallets are never mirrored.
+- A mirrored Draft Transaction, once Approved, is the other half of the Transaction it mirrors and is never mirrored back. An Account sees of another's ledger one thing only: whether that Account's side of a mirrored Transaction is pending or Approved. The other person is shown by the name typed on the invitation, never by the Account's email.
 - What another Account does shows up in an open app at once, without a refresh: a Draft Transaction that arrives, changes or goes, a Contact link made or cut, a side turning Approved. The app is only told that something changed, never what; it then reads its own data as usual. An app in the background or closed learns nothing until it is back in the foreground, and nothing is ever notified (ADR-0012).
 - The Assistant never creates, edits or deletes a Transaction, a Wallet or a Category; it is given only the Account's Wallet, Category and Recurring names and writes only Draft Transactions. It corrects or discards only the Draft Transactions of the open conversation, which no client or server stores.
 - The Assistant is bounded per Account on the server (ADR-0035): 30 turns per hour (the next is a 429 naming the wait), 8 tool steps per turn (then the model is asked for its answer with no further tools) and 30 seconds per turn (then the reply says the Assistant gave up). A provider that rejects the Assistant Key gets one reply pointing at Assistant Settings and no retry; a busy provider (429/503, or Anthropic's 529) is retried once after the delay it announced when that fits the turn, otherwise the reply names the seconds to wait; a model that never calls a tool gets the reply that it cannot drive the Assistant and writes no Draft. These replies are in the Locale and are ordinary assistant lines of a 200 turn.
