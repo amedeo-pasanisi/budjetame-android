@@ -74,6 +74,39 @@ class ApiErrorMappingTest {
     }
 
     @Test
+    fun `a coded rule error keeps its code and params beside the detail`() {
+        // web #152: a refused rule answers {"detail", "code", "params"}.
+        val error = httpException(
+            422,
+            """{"detail":"The Shares must sum exactly to the amount","code":"shared_expense.shares_sum",""" +
+                """"params":{"sum":"9.00","amount":"10.00"}}""",
+        ).toApiException()
+        assertEquals("The Shares must sum exactly to the amount", error.detail)
+        assertEquals("shared_expense.shares_sum", error.code)
+        assertEquals(mapOf("sum" to "9.00", "amount" to "10.00"), error.params)
+    }
+
+    @Test
+    fun `a raw-body response keeps the code too`() {
+        val error = rawResponse(422, """{"detail":"Frozen Wallets are read-only","code":"wallet.frozen","params":{}}""")
+            .toApiException()
+        assertEquals("wallet.frozen", error.code)
+        assertEquals(emptyMap<String, String>(), error.params)
+    }
+
+    @Test
+    fun `an error without a code has none`() {
+        val plain = httpException(422, """{"detail":"Unknown wallet 'X'"}""").toApiException()
+        assertNull(plain.code)
+        assertEquals(emptyMap<String, String>(), plain.params)
+        // A schema 422: list detail, no code.
+        val schema = httpException(422, """{"detail":[{"loc":["body","amount"],"msg":"field required"}]}""")
+            .toApiException()
+        assertNull(schema.code)
+        assertNull(schema.detail)
+    }
+
+    @Test
     fun `a raw-body response without a detail falls back to a generic message`() {
         val error = rawResponse(500, "<html>gateway error</html>").toApiException()
         assertEquals(500, error.status)
