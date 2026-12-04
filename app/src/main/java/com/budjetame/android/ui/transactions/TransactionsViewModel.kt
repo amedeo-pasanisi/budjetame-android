@@ -7,6 +7,7 @@ import com.budjetame.android.data.api.ApiException
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.DataVersionClock
 import com.budjetame.android.data.api.DraftTransactionDto
 import com.budjetame.android.data.api.MirrorOwnLeg
 import com.budjetame.android.data.api.MirrorSide
@@ -129,6 +130,9 @@ class TransactionsViewModel(
      * deleted Transaction is reported here, its held row the replay
      * payload. */
     private val undoSink: UndoSink = UndoSink.None,
+    /** The data version this screen refetches on (ADR-0002): the app's one,
+     * unless a test isolates its own. */
+    private val dataVersion: DataVersionClock = DataVersion,
 ) : ViewModel() {
 
     data class UiState(
@@ -424,7 +428,7 @@ class TransactionsViewModel(
         // and this screen refetches in the background. The first emission
         // (the current version) is the initial load.
         viewModelScope.launch {
-            DataVersion.version.collect { reload() }
+            dataVersion.version.collect { reload() }
         }
     }
 
@@ -1846,9 +1850,6 @@ class TransactionsViewModel(
     private fun savedWarningOf(saved: TransactionDto): UiText? =
         if (saved.warning) UiText.of(R.string.transactions_saved_cash_negative) else null
 
-    /** The message a 422 from Approve carries: the rule its code names
-     * (web #152), else the backend's `detail` through the error catalogue,
-     * else the shared validation copy. */
     /** A refused Approve's banner: a mirrored Draft (issue #93, web #156)
      * says the rule by its code, else what is left to do — pick my own
      * Wallet, or for one with no own leg, my Category; any other Draft says
@@ -1862,6 +1863,9 @@ class TransactionsViewModel(
             approveRuleMessage(error)
         }
 
+    /** The message a 422 from Approve carries: the rule its code names
+     * (web #152), else the backend's `detail` through the error catalogue,
+     * else the shared validation copy. */
     private fun approveRuleMessage(error: ApiException): UiText =
         error.ruleMessage() ?: error.detail?.let(::serverMessage) ?: UiText.of(R.string.errors_check_fields)
 
