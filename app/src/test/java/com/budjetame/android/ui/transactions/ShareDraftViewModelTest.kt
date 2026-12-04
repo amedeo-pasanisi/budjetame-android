@@ -277,6 +277,15 @@ class ShareDraftViewModelTest {
     }
 
     @Test
+    fun `edit says what is left to do as a hint, not an error`() = runBlocking {
+        openShareForm()
+
+        val modal = viewModel.uiState.value.modal!!
+        assertEquals("Choose your category for this share, then save.", modal.hint?.english())
+        assertNull(modal.error)
+    }
+
+    @Test
     fun `saving the form approves with my category and the description`() = runBlocking {
         openShareForm()
 

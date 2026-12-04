@@ -324,6 +324,10 @@ class TransactionsViewModel(
         val requestingLocationPermission: Boolean = false,
         /** The server's rejection banner — never a Field Error. */
         val error: UiText? = null,
+        /** What is left to do, as plain hint text (issue #94): a mirrored
+         * Draft opened by Edit says to pick my own Wallet, or for a Share,
+         * my Category. Null otherwise. */
+        val hint: UiText? = null,
         /** The Field Errors the last Save revealed (ADR-0009), field key
          * ([TransactionFields]) → message; empty = none shown. Typing never
          * clears them — only the next Save refreshes them. */
@@ -359,6 +363,10 @@ class TransactionsViewModel(
         /** The other side of the edited Transaction, when it is half of a
          * live mirrored pair (issue #93). */
         val mirrorSide: MirrorSide? get() = editing?.mirrorSide
+
+        /** "Your change: pending on their side" while a correction I made to
+         * the edited mirrored Transaction waits (issue #95), else null. */
+        val mirrorChange: UiText? get() = editing?.let(::mirrorChangePendingLine)
 
         val busy: Boolean get() = submitting || deleting
 
@@ -1557,6 +1565,8 @@ class TransactionsViewModel(
                     recurringIncomeId = draft.recurring_income_id,
                     description = draft.description.orEmpty(),
                     error = error,
+                    // Edit opens with no banner, but says what is left to do.
+                    hint = if (error == null) mirrorLeftToDo(draft) else null,
                 )
             } else ModalState(
                 approving = draft,
@@ -1856,12 +1866,16 @@ class TransactionsViewModel(
      * the ledger's message, as the Transaction form does. */
     private fun draftApproveRuleMessage(draft: DraftTransactionDto, error: ApiException): UiText =
         if (draft.isMirror) {
-            error.ruleMessage() ?: UiText.of(
-                if (draft.mirrorOwnLeg == null) R.string.drafts_mirror_pick_category else R.string.drafts_mirror_pick_wallet,
-            )
+            error.ruleMessage() ?: mirrorLeftToDo(draft)
         } else {
             approveRuleMessage(error)
         }
+
+    /** What a mirrored Draft leaves to me (issue #94): my own Wallet, or
+     * for a Share (no own leg), my Category. */
+    private fun mirrorLeftToDo(draft: DraftTransactionDto): UiText = UiText.of(
+        if (draft.mirrorOwnLeg == null) R.string.drafts_mirror_pick_category else R.string.drafts_mirror_pick_wallet,
+    )
 
     /** The message a 422 from Approve carries: the rule its code names
      * (web #152), else the backend's `detail` through the error catalogue,

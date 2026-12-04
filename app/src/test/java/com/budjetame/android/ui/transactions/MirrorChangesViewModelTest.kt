@@ -381,6 +381,23 @@ class MirrorChangesViewModelTest {
         assertNull(mirrorSideLine(byId.getValue(22)))
     }
 
+    @Test
+    fun `the edit form of a transaction with my change pending says so too`() = runBlocking {
+        transactionStore.clear()
+        transactionStore += myHalf.copy(id = 22, mirror_role = "origin", mirror_state = "change_pending")
+        transactionStore += myHalf.copy(id = 23, mirror_role = "origin", mirror_state = "approved")
+        createViewModel()
+        awaitState { it.transactions.size == 2 }
+        val byId = viewModel.uiState.value.transactions.associateBy { it.id }
+
+        viewModel.openEdit(byId.getValue(22))
+        assertEquals("Your change: pending on their side", viewModel.uiState.value.modal?.mirrorChange?.english())
+        viewModel.closeModal()
+
+        viewModel.openEdit(byId.getValue(23))
+        assertNull(viewModel.uiState.value.modal?.mirrorChange)
+    }
+
     // --- Delete and Undo ---
 
     @Test

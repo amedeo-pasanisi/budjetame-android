@@ -301,6 +301,30 @@ internal fun TransactionForm(
             )
         }
 
+        // My correction waiting on the other side (issue #95).
+        modal.mirrorChange?.let { line ->
+            Text(
+                text = line.resolve(),
+                fontSize = 12.sp,
+                color = MIRROR_AMBER,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .testTag("tx-form-mirror-change"),
+            )
+        }
+
+        // What a mirrored Draft leaves to me (issue #94): hint text, not a banner.
+        modal.hint?.let { hint ->
+            Text(
+                text = hint.resolve(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .testTag("tx-form-hint"),
+            )
+        }
+
         if (modal.splitOffered) {
             SplitSwitch(
                 on = modal.split != null,

@@ -362,6 +362,24 @@ class MirroredDraftsViewModelTest {
     }
 
     @Test
+    fun `edit of a mirrored draft with my own leg hints to pick my wallet, an assistant draft hints nothing`() =
+        runBlocking {
+            draftStore += mirroredTransfer()
+            draftStore += assistantDraft()
+            createViewModel()
+            awaitState { it.drafts.size == 2 }
+
+            viewModel.editDraft(viewModel.uiState.value.drafts.first { it.id == 9 })
+            val mirror = viewModel.uiState.value.modal!!
+            assertEquals("Choose which of your wallets this moves, then save.", mirror.hint?.english())
+            assertNull(mirror.error)
+            viewModel.closeModal()
+
+            viewModel.editDraft(viewModel.uiState.value.drafts.first { it.id == 3 })
+            assertNull(viewModel.uiState.value.modal!!.hint)
+        }
+
+    @Test
     fun `the locked fields ignore edits, my own leg does not`() = runBlocking {
         draftStore += mirroredTransfer()
         createViewModel()
