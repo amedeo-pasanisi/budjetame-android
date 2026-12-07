@@ -102,9 +102,9 @@ fun savedLinkRows(transaction: TransactionDto): List<LinkRow> =
         )
     }.ifEmpty { EMPTY_LINK_ROWS }
 
-/** The rows a form seeded with definitions starts from (a Draft's): one
- * new row each, in order — definitions, never pins: the Save pays what is
- * oldest then. */
+/** The rows a form seeded with definitions starts from (a Draft
+ * Transaction's): one new row each, in order — definitions, never pins:
+ * the Save pays what is oldest then. */
 fun seededLinkRows(definitionIds: List<Int>): List<LinkRow> =
     definitionIds.mapIndexed { index, id -> LinkRow(key = index, definitionId = id) }.ifEmpty { EMPTY_LINK_ROWS }
 
@@ -246,18 +246,19 @@ fun payingOccurrenceDates(
     }
 }
 
+/** What this form's link rows name, by row key, from the answers it holds:
+ * [kind] is the kind it carries and [definitions] the ones of that kind. */
+fun TransactionsViewModel.ModalState.payingOccurrenceDates(
+    kind: RecurringKind,
+    definitions: List<RecurringDefinition>,
+): Map<Int, String> = payingOccurrenceDates(linkRows, kind, definitions, editing, nextUnpaid)
+
 /** What the open form's link rows name, by row key; empty when no form is
  * open or it carries no link. */
 fun TransactionsViewModel.UiState.payingOccurrenceDates(): Map<Int, String> {
     val form = modal ?: return emptyMap()
     val kind = form.linkKind(wallets) ?: return emptyMap()
-    return payingOccurrenceDates(
-        form.linkRows,
-        kind,
-        linkDefinitions(kind, recurringCosts, recurringIncomes),
-        form.editing,
-        form.nextUnpaid,
-    )
+    return form.payingOccurrenceDates(kind, linkDefinitions(kind, recurringCosts, recurringIncomes))
 }
 
 /**
@@ -287,7 +288,7 @@ fun TransactionsViewModel.UiState.nextUnpaidQuestions(): List<NextUnpaidQuestion
 
 /** The form with the server's [dates] for [question], unless it already
  * holds an answer that covers as many rows. */
-fun TransactionsViewModel.ModalState.answered(
+fun TransactionsViewModel.ModalState.withNextUnpaidAnswer(
     question: NextUnpaidQuestion,
     dates: List<String>,
 ): TransactionsViewModel.ModalState =
@@ -297,6 +298,15 @@ fun TransactionsViewModel.ModalState.answered(
         copy(nextUnpaid = nextUnpaid + (question.key to NextUnpaidAnswer(question.count, dates)))
     }
 
+/** The name of the definition [definitionId] of [kind] — the two kinds
+ * number their definitions apart — or null when the lists do not hold it. */
+fun definitionName(
+    kind: RecurringKind,
+    definitionId: Int,
+    costs: List<RecurringCostDto>,
+    incomes: List<RecurringIncomeDto>,
+): String? = linkDefinitions(kind, costs, incomes).find { it.id == definitionId }?.name
+
 /** The names of the Recurring definitions [transaction] pays, in the order
  * of its links (web ADR-0041): the same one twice is named twice — it paid
  * two Occurrences. A definition the lists do not hold is left out. */
@@ -304,6 +314,4 @@ fun linkedDefinitionNames(
     transaction: TransactionDto,
     costs: List<RecurringCostDto>,
     incomes: List<RecurringIncomeDto>,
-): List<String> = transaction.links.mapNotNull { link ->
-    linkDefinitions(link.kind, costs, incomes).find { it.id == link.definition_id }?.name
-}
+): List<String> = transaction.links.mapNotNull { definitionName(it.kind, it.definition_id, costs, incomes) }

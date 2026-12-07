@@ -5,7 +5,7 @@ The entity forms (Transaction, Recurring Cost/Income, Category, Wallet, Import r
 ## The policy, as on the web
 
 - **Save is disabled only for in-flight work** — `busy`, plus per-form flags such as the Transaction form's `locating` and the Recurring forms' Occurrence toggles — never for validation. Every `canSubmit`-style gate moves into the submit path.
-- **Two error kinds stay separate.** Field Errors (client-side, computable instantly) render inline beneath their field and live in the modal state's own field-errors map. Server rejections (duplicate name, merge collisions, rule errors such as a no-longer-qualifying Transfer link) keep the existing `error` banner — a client validator cannot know them without a round-trip. The two never mix.
+- **Two error kinds stay separate.** Field Errors (client-side, computable instantly) render inline beneath their field and live in the modal state's own field-errors map. Server rejections (duplicate name, merge collisions, rule errors such as a no-longer-qualifying Transfer link) keep the existing `error` banner — a client validator cannot know them without a round-trip. The two never mix. (One exception since web ADR-0041: a refused Recurring link is said at the link rows — see the amendment below.)
 - **Field Errors update only on the next Save attempt** — no live re-validation while typing, no on-focus-loss validation. An error stays under a field the user is already fixing until Save is pressed again.
 - **The silent Contact-wallet reset becomes a Field Error.** Switching an Expense on a Contact Wallet to Income no longer silently swaps the Wallet (the ADR-0017 guard in `onTypeChange`); the selection stays and the Wallet field shows "Incomes can't be recorded on contact wallets." at Save.
 - **Login is untouched**, and so are frozen/read-only renderings.
@@ -32,3 +32,11 @@ Money fields parse with the web's **Amount Input** contract: the final `.` or `,
 - The old dot-only `ui.transactions.parseAmount` is superseded by `parseAmountInput`: each form switches as it migrates, and the old function is removed once its last caller is gone.
 - A new Wallet's Opening balance inherits the tolerant parser; blank still means €0.
 - A future language preference changes only how amounts are displayed; the parser already accepts both separators.
+
+## Amended by web ADR-0041: a refused Recurring link is said at the link rows
+
+Web ADR-0041 (web issue #163, mirrored here by issues #99 and #100) lets a Transaction carry several Recurring links, and its form says a link the server refused under the link rows, by the name of the definition, where the user fixes it — not in the banner. The phone does the same, so "the two never mix" now has one exception:
+
+- **Which refusals.** Only the rule codes a Recurring link can be refused for: `LINK_RULES` in `ui/common/RuleMessages.kt`, the web's `LINK_RULES` (`frontend/src/ruleErrors.ts`), each marked where it is registered in the rule catalog. That includes the "a no-longer-qualifying Transfer link" this ADR gave as a banner example. A code is listed, never matched by the look of its name; every other server rejection — a duplicate name, a frozen Wallet, any other rule — keeps the banner.
+- **Where it lives.** `TransactionsViewModel`'s `ModalState.refused` puts the catalog sentence (`ApiException.linkRuleMessage()`) in the field-errors map under `TransactionFields.LINKS`, and leaves the banner empty; `RecurringLinksField` renders it under the rows. It is the one entry of that map a client validator did not write.
+- **What still holds.** It appears only after a Save attempt and is replaced by the next one, like any Field Error; nothing was saved in part. A refused one-tap Approve of a Draft Transaction opens the form and says the rule in the banner, as before — the inline place is the form's own Save.

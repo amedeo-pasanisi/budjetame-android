@@ -49,12 +49,10 @@ fun draftTitle(draft: DraftTransactionDto, categoryName: String?): UiText {
 /** The names of the Recurring definitions [draft] is meant to pay, in the
  * order it lists them (web ADR-0041, issue #102): the same one twice is
  * named twice — Approve pays two of its Occurrences. An entry says its own
- * kind, since a Draft may have no type yet. A definition the lists do not
- * hold is left out, as on a ledger row. */
+ * kind, since a Draft Transaction may have no type yet. A definition the
+ * lists do not hold is left out, as on a ledger row. */
 fun draftLinkedDefinitionNames(
     draft: DraftTransactionDto,
     costs: List<RecurringCostDto>,
     incomes: List<RecurringIncomeDto>,
-): List<String> = draft.links.mapNotNull { link ->
-    linkDefinitions(link.kind, costs, incomes).find { it.id == link.definition_id }?.name
-}
+): List<String> = draft.links.mapNotNull { definitionName(it.kind, it.definition_id, costs, incomes) }

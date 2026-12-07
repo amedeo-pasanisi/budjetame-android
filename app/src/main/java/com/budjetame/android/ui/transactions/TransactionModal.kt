@@ -425,17 +425,12 @@ internal fun TransactionForm(
             }
 
             if (linkKind != null) {
+                val definitions = linkDefinitions(linkKind, recurringCosts, recurringIncomes)
                 RecurringLinksField(
                     kind = linkKind,
-                    definitions = linkDefinitions(linkKind, recurringCosts, recurringIncomes),
+                    definitions = definitions,
                     rows = modal.linkRows,
-                    paying = payingOccurrenceDates(
-                        modal.linkRows,
-                        linkKind,
-                        linkDefinitions(linkKind, recurringCosts, recurringIncomes),
-                        modal.editing,
-                        modal.nextUnpaid,
-                    ),
+                    occurrenceDates = modal.payingOccurrenceDates(linkKind, definitions),
                     error = modal.fieldErrors[TransactionFields.LINKS],
                     actions = linkActions,
                     modifier = Modifier.padding(top = 12.dp),
@@ -727,11 +722,11 @@ data class RecurringLinkActions(
  * more Occurrence. "Add another" appends a row once every row is picked, ✕
  * takes one away. A saved link's row is locked on its definition — frozen
  * or not — and names the Occurrence it pays; a new row names the Occurrence
- * the Save will pay ([paying], web issue #166), the same definition in
- * several rows its consecutive Unpaid ones. Every new
- * row's select carries the inline-create sentinel (web ADR-0013): the new
- * definition lands in the row it was asked from. A link the server refused
- * is said under the rows (ADR-0009).
+ * the Save will pay ([occurrenceDates], web issue #166), the same definition
+ * in several rows its consecutive Unpaid ones. Every new row's select
+ * carries the inline-create sentinel (web ADR-0013): the new definition
+ * lands in the row it was asked from. A link the server refused is said
+ * under the rows (ADR-0009).
  */
 @Composable
 private fun RecurringLinksField(
@@ -740,7 +735,7 @@ private fun RecurringLinksField(
     rows: List<LinkRow>,
     /** The Occurrence date each row names, by row key; a row left out
      * names none. */
-    paying: Map<Int, String>,
+    occurrenceDates: Map<Int, String>,
     error: UiText?,
     actions: RecurringLinkActions,
     modifier: Modifier = Modifier,
@@ -784,7 +779,7 @@ private fun RecurringLinksField(
                         modifier = Modifier.weight(1f),
                     )
                     if (row.definitionId != null || rows.size > 1) {
-                        val remove = stringResource(R.string.transaction_form_links_remove, label)
+                        val remove = stringResource(R.string.transaction_form_links_remove_cd, label)
                         TextButton(
                             onClick = { actions.onRemove(row.key) },
                             modifier = Modifier
@@ -796,7 +791,7 @@ private fun RecurringLinksField(
                         }
                     }
                 }
-                paying[row.key]?.let { date ->
+                occurrenceDates[row.key]?.let { date ->
                     Text(
                         text = stringResource(R.string.transaction_form_pays_occurrence, date),
                         style = MaterialTheme.typography.labelSmall,
@@ -812,11 +807,11 @@ private fun RecurringLinksField(
                 contentPadding = PaddingValues(0.dp),
                 modifier = Modifier.testTag("$tag-add"),
             ) {
-                Text(
-                    stringResource(
-                        if (cost) R.string.transaction_form_links_add_cost else R.string.transaction_form_links_add_income,
-                    ),
+                val addAnother = stringResource(
+                    if (cost) R.string.transaction_form_links_add_cost else R.string.transaction_form_links_add_income,
                 )
+                // The glyph is not language: it stays here (ADR-0010).
+                Text("＋ $addAnother")
             }
         }
         if (error != null) {

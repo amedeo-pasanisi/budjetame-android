@@ -85,8 +85,6 @@ import com.budjetame.android.data.drafttransaction.DraftTransactionGateway
 import com.budjetame.android.data.imports.ImportGateway
 import com.budjetame.android.data.location.DeviceLocation
 import com.budjetame.android.data.recurringcost.RecurringCostGateway
-import com.budjetame.android.ui.recurringcosts.RecurringCostsModal
-import com.budjetame.android.ui.recurringincomes.RecurringIncomesModal
 import com.budjetame.android.data.recurringincome.RecurringIncomeGateway
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.TransactionGateway
@@ -102,6 +100,8 @@ import com.budjetame.android.ui.common.localized
 import com.budjetame.android.ui.common.resolve
 import com.budjetame.android.ui.imports.ImportScreen
 import com.budjetame.android.ui.imports.ImportViewModel
+import com.budjetame.android.ui.recurringcosts.RecurringCostsModal
+import com.budjetame.android.ui.recurringincomes.RecurringIncomesModal
 import com.budjetame.android.ui.theme.Slate400
 import com.budjetame.android.ui.theme.Slate500
 import com.budjetame.android.ui.theme.Slate600
@@ -1353,17 +1353,10 @@ private fun TransactionRow(
                 }
                 // Every Recurring definition the Transaction pays, in the
                 // order of its links (web ADR-0041).
-                val linked = linkedDefinitionNames(transaction, state.recurringCosts, state.recurringIncomes)
-                if (linked.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.transactions_row_links, linked.joinToString(", ")),
-                        fontSize = 12.sp,
-                        color = Slate500,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("tx-links-${transaction.id}"),
-                    )
-                }
+                LinkedDefinitionsLine(
+                    names = linkedDefinitionNames(transaction, state.recurringCosts, state.recurringIncomes),
+                    modifier = Modifier.testTag("tx-links-${transaction.id}"),
+                )
                 // On either half, a correction of mine the other person has
                 // not Approved yet (issue #95, web #158).
                 mirrorChangePendingLine(transaction)?.let { line ->
@@ -1386,6 +1379,22 @@ private fun TransactionRow(
             )
         }
     }
+}
+
+/** A row's "Recurring: Internet, Gas" line (web ADR-0041): the [names] of
+ * the Recurring definitions a Transaction pays or a Draft Transaction
+ * lists, in order. Nothing when there is none. */
+@Composable
+internal fun LinkedDefinitionsLine(names: List<String>, modifier: Modifier = Modifier) {
+    if (names.isEmpty()) return
+    Text(
+        text = stringResource(R.string.transactions_row_links, names.joinToString(", ")),
+        fontSize = 12.sp,
+        color = Slate500,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 @Composable
