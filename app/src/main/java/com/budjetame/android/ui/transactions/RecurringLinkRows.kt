@@ -1,5 +1,6 @@
 package com.budjetame.android.ui.transactions
 
+import com.budjetame.android.R
 import com.budjetame.android.data.api.RecurringCostDto
 import com.budjetame.android.data.api.RecurringDefinition
 import com.budjetame.android.data.api.RecurringIncomeDto
@@ -8,6 +9,7 @@ import com.budjetame.android.data.api.TransactionDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.transaction.RecurringLinkInput
+import com.budjetame.android.ui.common.UiText
 
 /*
  * The Transaction form's Recurring links as rows (web ADR-0041, web issue
@@ -65,6 +67,27 @@ fun TransactionsViewModel.ModalState.linkKind(wallets: List<WalletDto>): Recurri
     sourceWalletId?.let { id -> wallets.find { it.id == id } },
     destinationWalletId?.let { id -> wallets.find { it.id == id } },
 )
+
+/** The form after a kind flip (web issue #166): its rows were picked for
+ * the other kind and go, and the picked ones are counted for the notice
+ * under the field. A flip that clears no picked row leaves a notice that
+ * is already showing as it was. */
+fun TransactionsViewModel.ModalState.clearedByKindFlip(): TransactionsViewModel.ModalState {
+    val picked = linkRows.count { it.definitionId != null }
+    return copy(
+        linkRows = EMPTY_LINK_ROWS,
+        linksRemovedByFlip = if (picked > 0) picked else linksRemovedByFlip,
+    )
+}
+
+/** The notice under the Recurring links field after a kind flip (web issue
+ * #166): how many links went and why. Null when there is nothing to say. */
+fun TransactionsViewModel.ModalState.linksRemovedNotice(): UiText? =
+    if (linksRemovedByFlip > 0) {
+        UiText.Plural(R.plurals.transaction_form_links_removed_by_kind, linksRemovedByFlip)
+    } else {
+        null
+    }
 
 /** The rows an edit starts from: one per link of [transaction], in the
  * order they read, each locked on its definition with its pin; the field
@@ -158,27 +181,121 @@ fun linksToSend(
 }
 
 /**
- * The Occurrence each row's caption names, by row key: a saved link's
- * stored pin, and for a new row the picked definition's oldest Unpaid
- * Occurrence — only for the first new row of its definition, since a
- * repeat pays a later one the list does not say (the web form's rule at
- * issue #165). A row left out names none.
+ * One question the form asks the server (web issue #166): which Occurrences
+ * the next new links to a definition would pay. [freedLinkIds] are the
+ * saved links of that definition the edit in progress removed — the Save
+ * frees them before it resolves the new ones, so their Occurrences are
+ * payable again, and the answer depends on them.
  */
-fun payingOccurrenceDates(rows: List<LinkRow>, definitions: List<RecurringDefinition>): Map<Int, String> {
-    val named = mutableSetOf<Int>()
-    return buildMap {
-        for (row in rows) {
-            val date = if (row.saved) {
-                row.occurrenceDate
-            } else {
-                definitions.find { it.id == row.definitionId }
-                    ?.takeIf { named.add(it.id) }
-                    ?.next_unpaid_occurrence_date
-            }
-            if (date != null) put(row.key, date)
+data class NextUnpaidKey(
+    val kind: RecurringKind,
+    val definitionId: Int,
+    val freedLinkIds: List<Int> = emptyList(),
+)
+
+/** The server's answer to a [NextUnpaidKey]: the [dates] of the next
+ * Occurrences, oldest first, and how many were [asked] for — fewer rows
+ * than that need no new question. */
+data class NextUnpaidAnswer(val asked: Int, val dates: List<String>)
+
+/** The answers a form holds, for as long as it is open. */
+typealias NextUnpaidAnswers = Map<NextUnpaidKey, NextUnpaidAnswer>
+
+/** A [key] to ask the server about, for [count] Occurrences. */
+data class NextUnpaidQuestion(val key: NextUnpaidKey, val count: Int)
+
+/** The new rows of each definition, in row order, under the question that
+ * says what they pay: the Save resolves the new links of one definition in
+ * that order, after freeing the saved links the edit removed. */
+private fun newRowsByQuestion(
+    rows: List<LinkRow>,
+    kind: RecurringKind,
+    editing: TransactionDto?,
+): Map<NextUnpaidKey, List<LinkRow>> {
+    val freed = editing?.links.orEmpty().filter { link -> link.kind == kind && rows.none { it.linkId == link.id } }
+    return rows.filter { !it.saved && it.definitionId != null }
+        .groupBy { it.definitionId!! }
+        .mapKeys { (definitionId, _) ->
+            NextUnpaidKey(kind, definitionId, freed.filter { it.definition_id == definitionId }.map { it.id })
         }
+}
+
+/**
+ * The Occurrence each row's caption names, by row key (web ADR-0041, web
+ * issue #166): a saved link's stored pin, and for a new row the Occurrence
+ * the Save will pay. One new row of a definition with nothing freed pays
+ * what the list already says (`next_unpaid_occurrence_date`); a repeat, or
+ * a freed link of that definition, is the server's to say ([answers]): the
+ * rules are asked, never copied here. A row left out names none — not
+ * known yet, or nothing left to pay.
+ */
+fun payingOccurrenceDates(
+    rows: List<LinkRow>,
+    kind: RecurringKind,
+    definitions: List<RecurringDefinition>,
+    editing: TransactionDto? = null,
+    answers: NextUnpaidAnswers = emptyMap(),
+): Map<Int, String> = buildMap {
+    for (row in rows) {
+        if (row.saved && row.occurrenceDate != null) put(row.key, row.occurrenceDate)
+    }
+    for ((key, group) in newRowsByQuestion(rows, kind, editing)) {
+        val listed = definitions.find { it.id == key.definitionId }?.next_unpaid_occurrence_date
+        val dates = answers[key]?.dates ?: listOfNotNull(listed.takeIf { key.freedLinkIds.isEmpty() })
+        group.forEachIndexed { index, row -> dates.getOrNull(index)?.let { put(row.key, it) } }
     }
 }
+
+/** What the open form's link rows name, by row key; empty when no form is
+ * open or it carries no link. */
+fun TransactionsViewModel.UiState.payingOccurrenceDates(): Map<Int, String> {
+    val form = modal ?: return emptyMap()
+    val kind = form.linkKind(wallets) ?: return emptyMap()
+    return payingOccurrenceDates(
+        form.linkRows,
+        kind,
+        linkDefinitions(kind, recurringCosts, recurringIncomes),
+        form.editing,
+        form.nextUnpaid,
+    )
+}
+
+/**
+ * What the form still has to ask the server (web issue #166): a definition
+ * picked in several new rows, or one with a freed link, whose answer does
+ * not cover its rows yet. Removing a row asks nothing new: the answer held
+ * already covers the rows left.
+ */
+fun nextUnpaidQuestions(
+    rows: List<LinkRow>,
+    kind: RecurringKind,
+    editing: TransactionDto?,
+    answers: NextUnpaidAnswers,
+): List<NextUnpaidQuestion> = newRowsByQuestion(rows, kind, editing)
+    .filter { (key, group) ->
+        (group.size > 1 || key.freedLinkIds.isNotEmpty()) && (answers[key]?.asked ?: 0) < group.size
+    }
+    .map { (key, group) -> NextUnpaidQuestion(key, group.size) }
+
+/** The questions of the open form; none when no form is open or it carries
+ * no link. */
+fun TransactionsViewModel.UiState.nextUnpaidQuestions(): List<NextUnpaidQuestion> {
+    val form = modal ?: return emptyList()
+    val kind = form.linkKind(wallets) ?: return emptyList()
+    return nextUnpaidQuestions(form.linkRows, kind, form.editing, form.nextUnpaid)
+}
+
+/** The form with the server's [dates] for [question], unless it already
+ * holds an answer that covers as many rows. */
+fun TransactionsViewModel.ModalState.answered(
+    question: NextUnpaidQuestion,
+    dates: List<String>,
+): TransactionsViewModel.ModalState =
+    if ((nextUnpaid[question.key]?.asked ?: 0) >= question.count) {
+        this
+    } else {
+        copy(nextUnpaid = nextUnpaid + (question.key to NextUnpaidAnswer(question.count, dates)))
+    }
 
 /** The names of the Recurring definitions [transaction] pays, in the order
  * of its links (web ADR-0041): the same one twice is named twice — it paid

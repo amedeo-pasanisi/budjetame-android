@@ -299,6 +299,13 @@ class TransactionsViewModel(
         val destinationWalletId: Int? = null,
         val categoryId: Int? = null,
         val linkRows: List<LinkRow> = EMPTY_LINK_ROWS,
+        /** How many picked link rows the last kind flip cleared (web issue
+         * #166): the notice under the field, until a row is picked again.
+         * 0 = no notice. */
+        val linksRemovedByFlip: Int = 0,
+        /** The server's answers on the Occurrences the new link rows will
+         * pay (web issue #166, RecurringLinkRows.kt). */
+        val nextUnpaid: NextUnpaidAnswers = emptyMap(),
         val description: String = "",
         /** The Geographic Location's coordinates (ticket #29), null = none. */
         val location: LatLng? = null,
@@ -1686,15 +1693,17 @@ class TransactionsViewModel(
      * (web ADR-0041): a change of type or of a Transfer's Wallets that
      * changes the kind — Recurring Costs, Recurring Incomes, or no link —
      * clears the rows, which were picked for the other kind, so a link of
-     * the wrong kind never reaches the API. Never on a recorded
-     * Transaction: its type and Wallets are fixed.
+     * the wrong kind never reaches the API. Nothing is asked: the form
+     * keeps how many picked rows went, for the notice under the field (web
+     * issue #166). Never on a recorded Transaction: its type and Wallets
+     * are fixed.
      */
     private fun ModalState.linksOfItsKind(
         before: ModalState,
         walletsBefore: List<WalletDto>,
         walletsNow: List<WalletDto>,
     ): ModalState =
-        if (isEditing || linkKind(walletsNow) == before.linkKind(walletsBefore)) this else copy(linkRows = EMPTY_LINK_ROWS)
+        if (isEditing || linkKind(walletsNow) == before.linkKind(walletsBefore)) this else clearedByKindFlip()
 
     private fun updateWalletCreate(transform: (WalletModalState) -> WalletModalState) {
         _uiState.update { state ->

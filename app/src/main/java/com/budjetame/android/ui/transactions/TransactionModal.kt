@@ -44,7 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -427,9 +429,29 @@ internal fun TransactionForm(
                     kind = linkKind,
                     definitions = linkDefinitions(linkKind, recurringCosts, recurringIncomes),
                     rows = modal.linkRows,
+                    paying = payingOccurrenceDates(
+                        modal.linkRows,
+                        linkKind,
+                        linkDefinitions(linkKind, recurringCosts, recurringIncomes),
+                        modal.editing,
+                        modal.nextUnpaid,
+                    ),
                     error = modal.fieldErrors[TransactionFields.LINKS],
                     actions = linkActions,
                     modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            // Said where the rows were, even when the Transfer now carries
+            // no link at all (web issue #166). Nothing is asked.
+            modal.linksRemovedNotice()?.let { notice ->
+                Text(
+                    text = notice.resolve(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AMBER_700,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("tx-links-removed"),
                 )
             }
 
@@ -705,7 +727,8 @@ data class RecurringLinkActions(
  * more Occurrence. "Add another" appends a row once every row is picked, ✕
  * takes one away. A saved link's row is locked on its definition — frozen
  * or not — and names the Occurrence it pays; a new row names the Occurrence
- * the Save will pay when it is the first one for its definition. Every new
+ * the Save will pay ([paying], web issue #166), the same definition in
+ * several rows its consecutive Unpaid ones. Every new
  * row's select carries the inline-create sentinel (web ADR-0013): the new
  * definition lands in the row it was asked from. A link the server refused
  * is said under the rows (ADR-0009).
@@ -715,6 +738,9 @@ private fun RecurringLinksField(
     kind: RecurringKind,
     definitions: List<RecurringDefinition>,
     rows: List<LinkRow>,
+    /** The Occurrence date each row names, by row key; a row left out
+     * names none. */
+    paying: Map<Int, String>,
     error: UiText?,
     actions: RecurringLinkActions,
     modifier: Modifier = Modifier,
@@ -730,7 +756,6 @@ private fun RecurringLinksField(
         if (cost) R.string.transaction_form_new_recurring_cost else R.string.transaction_form_new_recurring_income,
     )
     val offered = linkOptions(definitions).map { SelectOption<Int?>(it.id, it.name) }
-    val paying = payingOccurrenceDates(rows, definitions)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEachIndexed { index, row ->
             val label = if (index == 0) {

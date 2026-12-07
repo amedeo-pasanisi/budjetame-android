@@ -537,6 +537,36 @@ class TransactionFormTest {
     }
 
     @Test
+    fun rows_name_the_occurrences_the_server_answered_and_a_kind_flip_notice_shows_under_them() {
+        // Rent picked twice: the second row's date is the server's answer
+        // (web issue #166), and the notice of an earlier kind flip sits
+        // under the field.
+        setForm(
+            TransactionsViewModel.ModalState(
+                type = TransactionType.EXPENSE,
+                amount = "800.00",
+                date = "2026-08-01",
+                walletId = 1,
+                linkRows = listOf(LinkRow(key = 0, definitionId = 1), LinkRow(key = 1, definitionId = 1)),
+                nextUnpaid = mapOf(
+                    NextUnpaidKey(RecurringKind.COST, 1) to NextUnpaidAnswer(2, listOf("2026-08-01", "2026-10-01")),
+                ),
+                linksRemovedByFlip = 2,
+            ),
+            wallets = listOf(cash),
+            categories = emptyList(),
+            recurringCosts = listOf(rent),
+        )
+
+        composeRule.onNodeWithText("Pays the occurrence of 2026-08-01.").assertIsDisplayed()
+        composeRule.onNodeWithText("Pays the occurrence of 2026-10-01.").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx-links-removed").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "2 recurring links were removed: the type or the wallets changed what this transaction can pay.",
+        ).assertIsDisplayed()
+    }
+
+    @Test
     fun income_and_own_to_own_transfer_forms_never_carry_the_recurring_cost_field() {
         setForm(
             TransactionsViewModel.ModalState(

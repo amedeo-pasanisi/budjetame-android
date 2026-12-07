@@ -4736,6 +4736,11 @@ class TransactionsViewModelTest {
 
         override suspend fun fetchOccurrences(id: Int): List<RecurringOccurrenceDto> =
             error("unused in the debounce test")
+        override suspend fun fetchNextUnpaidOccurrences(
+            id: Int,
+            count: Int,
+            freedLinkIds: List<Int>,
+        ): List<String> = error("unused")
 
         override suspend fun setOccurrenceSkipped(
             id: Int,
