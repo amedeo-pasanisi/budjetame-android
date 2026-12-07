@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.sp
 import com.budjetame.android.R
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.DraftTransactionDto
+import com.budjetame.android.data.api.RecurringCostDto
+import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.offersDiscard
 import com.budjetame.android.data.api.offersEdit
@@ -56,7 +58,9 @@ private val SLATE_100 = Color(0xFFF1F5F9)
  * same columns as a Transaction row — title, date · wallet, amount — and
  * each missing field visibly marked. Three actions per row: Approve, Edit,
  * Discard — no Discard on a mirrored Draft, which says who recorded it
- * instead (issue #93). The block only reports the taps; the ViewModel owns the calls
+ * instead (issue #93). A row names every Recurring definition its Draft
+ * lists, read from [recurringCosts] and [recurringIncomes] (issue #102).
+ * The block only reports the taps; the ViewModel owns the calls
  * and the form. Rendered only when there is at least one Draft.
  */
 @Composable
@@ -70,6 +74,8 @@ internal fun DraftTransactionsBlock(
     onDiscard: (DraftTransactionDto) -> Unit,
     modifier: Modifier = Modifier,
     bundleActions: BundleCardActions = BundleCardActions(),
+    recurringCosts: List<RecurringCostDto> = emptyList(),
+    recurringIncomes: List<RecurringIncomeDto> = emptyList(),
 ) {
     if (items.isEmpty()) return
     Surface(
@@ -102,6 +108,7 @@ internal fun DraftTransactionsBlock(
                         draft = item.draft,
                         wallets = wallets,
                         categories = categories,
+                        linked = draftLinkedDefinitionNames(item.draft, recurringCosts, recurringIncomes),
                         onApprove = { onApprove(item.draft) },
                         onEdit = { onEdit(item.draft) },
                         onDiscard = { onDiscard(item.draft) },
@@ -123,6 +130,7 @@ private fun DraftRow(
     draft: DraftTransactionDto,
     wallets: List<WalletDto>,
     categories: List<CategoryDto>,
+    linked: List<String>,
     onApprove: () -> Unit,
     onEdit: () -> Unit,
     onDiscard: () -> Unit,
@@ -149,6 +157,20 @@ private fun DraftRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     DraftSubtitle(draft = draft, wallets = wallets)
+                    // Every Recurring definition the Draft lists, in order,
+                    // worded like a ledger row's (web ADR-0041).
+                    if (linked.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.transactions_row_links, linked.joinToString(", ")),
+                            fontSize = 12.sp,
+                            color = Slate500,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .testTag("draft-links-${draft.id}"),
+                        )
+                    }
                 }
                 val amount = draftSignedAmount(draft, locale)
                 if (amount == null) {

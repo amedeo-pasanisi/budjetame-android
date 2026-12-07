@@ -1228,8 +1228,10 @@ class TransactionsViewModel(
                 // 422: the rules reject the Draft as it stands — a missing
                 // field, a frozen Wallet, a Category of the wrong type. The
                 // form opens pre-filled with the rule in its banner, and its
-                // Save goes back through Approve.
-                if (error.status == 422) {
+                // Save goes back through Approve. So does a link that cannot
+                // be made, whatever its status (issue #102): a listed
+                // definition that is gone answers 403 and names its rule.
+                if (error.status == 422 || error.linkRuleMessage() != null) {
                     openDraftForm(draft, draftApproveRuleMessage(draft, error))
                 } else {
                     onDraftApproveFailed()

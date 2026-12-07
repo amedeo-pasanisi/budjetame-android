@@ -607,6 +607,8 @@ private fun Ledger(
                                 onApprove = viewModel.bundles::approve,
                                 onDiscard = viewModel.bundles::discard,
                             ),
+                            recurringCosts = state.recurringCosts,
+                            recurringIncomes = state.recurringIncomes,
                         )
                     }
                 }
