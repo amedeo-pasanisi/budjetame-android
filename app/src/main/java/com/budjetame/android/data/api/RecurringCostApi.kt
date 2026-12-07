@@ -218,4 +218,20 @@ interface RecurringCostApi {
         @Path("occurrenceDate") occurrenceDate: String,
         @Body body: RecurringOccurrenceUpdateRequest,
     ): List<RecurringOccurrenceDto>
+
+    /** The dates of the Occurrences the next [count] new links to the
+     * definition would pay, in order (web ADR-0041, web issue #166): what
+     * the Transaction form names on its link rows before the Save, the
+     * same definition picked in several rows included. `freed_link_id`
+     * (repeated) names the saved links the edit in progress removes: a
+     * write frees them before it resolves its new links, so their
+     * Occurrences are payable again. Skipped Occurrences are stepped over;
+     * a frozen definition answers nothing. A read: the Save resolves
+     * again, at its own time. Foreign ids answer 403. */
+    @GET("recurring-costs/{id}/next-unpaid-occurrences")
+    suspend fun nextUnpaidOccurrences(
+        @Path("id") id: Int,
+        @Query("count") count: Int,
+        @Query("freed_link_id") freedLinkIds: List<Int>,
+    ): List<String>
 }

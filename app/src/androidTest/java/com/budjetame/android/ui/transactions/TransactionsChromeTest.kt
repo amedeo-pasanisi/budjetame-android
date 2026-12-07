@@ -656,6 +656,11 @@ class TransactionsChromeTest {
         override suspend fun deleteRecurringCost(id: Int): RecurringCostDto = error("unused")
         override suspend fun undoRecurringCostDelete(row: RecurringCostDto): RecurringCostDto = error("unused")
         override suspend fun fetchOccurrences(id: Int): List<RecurringOccurrenceDto> = error("unused")
+        override suspend fun fetchNextUnpaidOccurrences(
+            id: Int,
+            count: Int,
+            freedLinkIds: List<Int>,
+        ): List<String> = error("unused")
         override suspend fun setOccurrenceSkipped(id: Int, occurrenceDate: String, skipped: Boolean): List<RecurringOccurrenceDto> = error("unused")
     }
 
@@ -670,6 +675,11 @@ class TransactionsChromeTest {
         override suspend fun deleteRecurringIncome(id: Int): RecurringIncomeDto = error("unused")
         override suspend fun undoRecurringIncomeDelete(row: RecurringIncomeDto): RecurringIncomeDto = error("unused")
         override suspend fun fetchOccurrences(id: Int): List<RecurringOccurrenceDto> = error("unused")
+        override suspend fun fetchNextUnpaidOccurrences(
+            id: Int,
+            count: Int,
+            freedLinkIds: List<Int>,
+        ): List<String> = error("unused")
         override suspend fun setOccurrenceSkipped(id: Int, occurrenceDate: String, skipped: Boolean): List<RecurringOccurrenceDto> = error("unused")
     }
 

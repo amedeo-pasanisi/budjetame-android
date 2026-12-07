@@ -284,11 +284,14 @@ class RecurringLinkRowsTest {
     fun `a saved row names its stored pin whatever the list says now`() {
         val rows = savedLinkRows(expense(costLink(31, 4, "2026-06-01")))
 
-        assertEquals(mapOf(rows[0].key to "2026-06-01"), payingOccurrenceDates(rows, listOf(cost(4, "Rent", "2026-08-01"))))
+        assertEquals(
+            mapOf(rows[0].key to "2026-06-01"),
+            payingOccurrenceDates(rows, RecurringKind.COST, listOf(cost(4, "Rent", "2026-08-01"))),
+        )
     }
 
     @Test
-    fun `only the first new row of a definition names its oldest unpaid occurrence`() {
+    fun `until the server answers only the first new row of a definition names its oldest unpaid occurrence`() {
         val rows = listOf(
             LinkRow(key = 0, definitionId = 4),
             LinkRow(key = 1, definitionId = 9),
@@ -298,7 +301,7 @@ class RecurringLinkRowsTest {
         )
         val definitions = listOf(cost(4, "Rent", "2026-08-01"), cost(9, "Gym", "2026-07-15"))
 
-        assertEquals(mapOf(0 to "2026-08-01", 1 to "2026-07-15"), payingOccurrenceDates(rows, definitions))
+        assertEquals(mapOf(0 to "2026-08-01", 1 to "2026-07-15"), payingOccurrenceDates(rows, RecurringKind.COST, definitions))
     }
 
     // --- The names a ledger row reads ---

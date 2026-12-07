@@ -18,8 +18,11 @@ import com.budjetame.android.ui.recurringcosts.validateRecurringCostForm
 import com.budjetame.android.ui.recurringincomes.RecurringIncomeModalState
 import com.budjetame.android.ui.recurringincomes.RecurringIncomesViewModel
 import com.budjetame.android.ui.recurringincomes.validateRecurringIncomeForm
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -49,6 +52,11 @@ sealed interface DefinitionCreateState {
  * creation of a definition from a row, as changes to the form the
  * TransactionsViewModel holds. The ViewModel owns the state and the Save;
  * this owns what the rows do to it (RecurringLinkRows.kt has the rules).
+ *
+ * It also asks the server which Occurrences the new rows will pay (web
+ * issue #166), whenever the open form's rows raise a question — however
+ * they came to: a pick, a removal, a definition created inline, a Draft's
+ * seeded rows.
  */
 class RecurringLinksForm internal constructor(
     private val state: MutableStateFlow<TransactionsViewModel.UiState>,
@@ -56,6 +64,39 @@ class RecurringLinksForm internal constructor(
     private val recurringCosts: RecurringCostGateway,
     private val recurringIncomes: RecurringIncomeGateway,
 ) {
+    init {
+        // The questions as a value: a change that raises none anew —
+        // typing an amount, an answer landing — asks nothing again, and a
+        // question whose read failed is not asked in a loop.
+        scope.launch {
+            state.map { it.nextUnpaidQuestions() }
+                .distinctUntilChanged()
+                .collect { questions -> questions.forEach(::ask) }
+        }
+    }
+
+    /** Ask the server [question] and keep its answer on the open form. A
+     * read that fails leaves the row without a date: the Save still pays
+     * the right Occurrence. */
+    private fun ask(question: NextUnpaidQuestion) {
+        val (kind, definitionId, freedLinkIds) = question.key
+        scope.launch {
+            val dates = try {
+                when (kind) {
+                    RecurringKind.COST ->
+                        recurringCosts.fetchNextUnpaidOccurrences(definitionId, question.count, freedLinkIds)
+                    RecurringKind.INCOME ->
+                        recurringIncomes.fetchNextUnpaidOccurrences(definitionId, question.count, freedLinkIds)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            state.update { current -> current.copy(modal = current.modal?.answered(question, dates)) }
+        }
+    }
+
     /** A pick in the row [key]: null empties it. Only a definition the row
      * offers lands — an active one of the form's kind; the same definition
      * may sit in several rows. */
@@ -65,6 +106,8 @@ class RecurringLinksForm internal constructor(
         val offered = linkOptions(linkDefinitions(kind, current.recurringCosts, current.recurringIncomes))
         if (definitionId != null && offered.none { it.id == definitionId }) return
         updateRows { pickLink(it, key, definitionId) }
+        // A row picked again ends the kind flip's notice (web issue #166).
+        if (definitionId != null) noticeRead()
     }
 
     /** The row's ✕: the row goes; a saved link's row going is how the Save
@@ -208,7 +251,11 @@ class RecurringLinksForm internal constructor(
     }
 
     private fun TransactionsViewModel.ModalState.landed(rowKey: Int, definitionId: Int) =
-        copy(linkRows = landCreatedDefinition(linkRows, rowKey, definitionId), error = null)
+        copy(linkRows = landCreatedDefinition(linkRows, rowKey, definitionId), linksRemovedByFlip = 0, error = null)
+
+    private fun noticeRead() {
+        state.update { current -> current.copy(modal = current.modal?.copy(linksRemovedByFlip = 0)) }
+    }
 
     private fun updateRows(transform: (List<LinkRow>) -> List<LinkRow>) {
         state.update { current ->
