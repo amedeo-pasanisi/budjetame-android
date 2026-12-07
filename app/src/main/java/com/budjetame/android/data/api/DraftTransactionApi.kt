@@ -24,8 +24,9 @@ data class DraftTransactionDto(
     val source_wallet_id: Int? = null,
     val destination_wallet_id: Int? = null,
     val category_id: Int? = null,
-    /** The Recurring definitions the Draft is meant to pay, in order (web
-     * ADR-0041): none pinned to an Occurrence yet — Approve pins them. */
+    /** The Recurring definitions the Draft Transaction is meant to pay, in
+     * order (web ADR-0041): none pinned to an Occurrence yet — Approve pins
+     * them. */
     val links: List<DraftLinkDto> = emptyList(),
     val description: String? = null,
     val created_at: String,
@@ -44,7 +45,7 @@ data class DraftTransactionDto(
 
 /** One Recurring definition a Draft Transaction is meant to pay (web
  * ADR-0041): unlike a Transaction's write entry it states its `kind` — a
- * Draft may have no type yet to tell it. */
+ * Draft Transaction may have no type yet to tell it. */
 @Serializable
 data class DraftLinkDto(
     val kind: RecurringKind,

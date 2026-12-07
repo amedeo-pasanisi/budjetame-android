@@ -1,5 +1,6 @@
 package com.budjetame.android.data.transaction
 
+import com.budjetame.android.data.api.RecurringLinkWrite
 import com.budjetame.android.data.api.SharedExpenseCreateRequest
 import com.budjetame.android.data.api.SharedExpenseResultDto
 import com.budjetame.android.data.api.TRANSACTION_PAGE_LIMIT
@@ -7,7 +8,6 @@ import com.budjetame.android.data.api.TransactionApi
 import com.budjetame.android.data.api.TransactionCreateRequest
 import com.budjetame.android.data.api.TransactionDeleteResultDto
 import com.budjetame.android.data.api.TransactionDto
-import com.budjetame.android.data.api.RecurringLinkWrite
 import com.budjetame.android.data.api.TransactionPageDto
 import com.budjetame.android.data.api.TransactionTransferUpdateRequest
 import com.budjetame.android.data.api.TransactionType

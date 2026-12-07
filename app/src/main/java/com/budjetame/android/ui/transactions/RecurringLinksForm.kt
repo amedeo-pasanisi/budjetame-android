@@ -3,6 +3,7 @@ package com.budjetame.android.ui.transactions
 import com.budjetame.android.R
 import com.budjetame.android.data.api.ApiException
 import com.budjetame.android.data.api.IntervalUnit
+import com.budjetame.android.data.api.RecurringDefinition
 import com.budjetame.android.data.api.RecurringKind
 import com.budjetame.android.data.recurringcost.RecurringCostDraft
 import com.budjetame.android.data.recurringcost.RecurringCostGateway
@@ -55,8 +56,8 @@ sealed interface DefinitionCreateState {
  *
  * It also asks the server which Occurrences the new rows will pay (web
  * issue #166), whenever the open form's rows raise a question — however
- * they came to: a pick, a removal, a definition created inline, a Draft's
- * seeded rows.
+ * they came to: a pick, a removal, a definition created inline, a Draft
+ * Transaction's seeded rows.
  */
 class RecurringLinksForm internal constructor(
     private val state: MutableStateFlow<TransactionsViewModel.UiState>,
@@ -93,7 +94,7 @@ class RecurringLinksForm internal constructor(
             } catch (_: Exception) {
                 return@launch
             }
-            state.update { current -> current.copy(modal = current.modal?.answered(question, dates)) }
+            state.update { current -> current.copy(modal = current.modal?.withNextUnpaidAnswer(question, dates)) }
         }
     }
 
@@ -107,7 +108,7 @@ class RecurringLinksForm internal constructor(
         if (definitionId != null && offered.none { it.id == definitionId }) return
         updateRows { pickLink(it, key, definitionId) }
         // A row picked again ends the kind flip's notice (web issue #166).
-        if (definitionId != null) noticeRead()
+        if (definitionId != null) clearLinksRemovedNotice()
     }
 
     /** The row's ✕: the row goes; a saved link's row going is how the Save
@@ -195,25 +196,18 @@ class RecurringLinksForm internal constructor(
             intervalUnit = form.intervalUnit,
             startDate = form.startDate.trim().ifEmpty { null },
         )
-        val failed = UiText.of(R.string.errors_recurring_cost_create)
-        scope.launch {
-            updateCreate(cost = { it.copy(submitting = true, error = null) })
-            try {
-                val created = recurringCosts.createRecurringCost(draft)
-                state.update { current ->
-                    current.copy(
-                        recurringCosts = current.recurringCosts.filterNot { it.id == created.id } + created,
-                        modal = current.modal?.landed(create.rowKey, created.id),
-                        definitionCreate = null,
-                    )
-                }
-            } catch (error: ApiException) {
-                val message = apiErrorMessage(error, UiText.of(R.string.errors_recurring_cost_conflict), failed)
-                updateCreate(cost = { it.copy(submitting = false, error = message) })
-            } catch (_: Exception) {
-                updateCreate(cost = { it.copy(submitting = false, error = failed) })
-            }
-        }
+        createAndPick(
+            rowKey = create.rowKey,
+            failed = UiText.of(R.string.errors_recurring_cost_create),
+            conflict = UiText.of(R.string.errors_recurring_cost_conflict),
+            create = { recurringCosts.createRecurringCost(draft) },
+            listed = { current, created ->
+                current.copy(recurringCosts = current.recurringCosts.filterNot { it.id == created.id } + created)
+            },
+            progress = { submitting, error ->
+                updateCreate(cost = { it.copy(submitting = submitting, error = error) })
+            },
+        )
     }
 
     private fun submitIncome(create: DefinitionCreateState.Income) {
@@ -229,31 +223,59 @@ class RecurringLinksForm internal constructor(
             intervalUnit = form.intervalUnit,
             startDate = form.startDate.trim().ifEmpty { null },
         )
-        val failed = UiText.of(R.string.errors_recurring_income_create)
+        createAndPick(
+            rowKey = create.rowKey,
+            failed = UiText.of(R.string.errors_recurring_income_create),
+            conflict = UiText.of(R.string.errors_recurring_income_conflict),
+            create = { recurringIncomes.createRecurringIncome(draft) },
+            listed = { current, created ->
+                current.copy(recurringIncomes = current.recurringIncomes.filterNot { it.id == created.id } + created)
+            },
+            progress = { submitting, error ->
+                updateCreate(income = { it.copy(submitting = submitting, error = error) })
+            },
+        )
+    }
+
+    /**
+     * The write both kinds share: [create] the definition, put it in the
+     * form's list ([listed]) and pick it in the row [rowKey], closing the
+     * inline form. A refusal stays on the inline form through [progress],
+     * worded by [apiErrorMessage] — [conflict] for a duplicate name; any
+     * other failure is [failed].
+     */
+    private fun <D : RecurringDefinition> createAndPick(
+        rowKey: Int,
+        failed: UiText,
+        conflict: UiText,
+        create: suspend () -> D,
+        listed: (TransactionsViewModel.UiState, D) -> TransactionsViewModel.UiState,
+        progress: (submitting: Boolean, error: UiText?) -> Unit,
+    ) {
         scope.launch {
-            updateCreate(income = { it.copy(submitting = true, error = null) })
+            progress(true, null)
             try {
-                val created = recurringIncomes.createRecurringIncome(draft)
+                val created = create()
                 state.update { current ->
-                    current.copy(
-                        recurringIncomes = current.recurringIncomes.filterNot { it.id == created.id } + created,
-                        modal = current.modal?.landed(create.rowKey, created.id),
+                    listed(current, created).copy(
+                        modal = current.modal?.withCreatedDefinition(rowKey, created.id),
                         definitionCreate = null,
                     )
                 }
             } catch (error: ApiException) {
-                val message = apiErrorMessage(error, UiText.of(R.string.errors_recurring_income_conflict), failed)
-                updateCreate(income = { it.copy(submitting = false, error = message) })
+                progress(false, apiErrorMessage(error, conflict, failed))
             } catch (_: Exception) {
-                updateCreate(income = { it.copy(submitting = false, error = failed) })
+                progress(false, failed)
             }
         }
     }
 
-    private fun TransactionsViewModel.ModalState.landed(rowKey: Int, definitionId: Int) =
+    /** The form with the definition created from the row [rowKey] picked
+     * in it; a pick ends the kind flip's notice and the banner. */
+    private fun TransactionsViewModel.ModalState.withCreatedDefinition(rowKey: Int, definitionId: Int) =
         copy(linkRows = landCreatedDefinition(linkRows, rowKey, definitionId), linksRemovedByFlip = 0, error = null)
 
-    private fun noticeRead() {
+    private fun clearLinksRemovedNotice() {
         state.update { current -> current.copy(modal = current.modal?.copy(linksRemovedByFlip = 0)) }
     }
 

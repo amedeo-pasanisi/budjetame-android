@@ -1053,7 +1053,7 @@ class TransactionsViewModel(
                         // The new Wallet can change what the form may link
                         // (a Transfer leg that is now a Contact Wallet).
                         modal = state.modal?.let { before ->
-                            transactionModal?.linksOfItsKind(before, state.wallets, allWallets)
+                            transactionModal?.clearingLinksOnKindFlip(before, state.wallets, allWallets)
                         } ?: state.modal,
                         walletCreate = null,
                     )
@@ -1327,7 +1327,7 @@ class TransactionsViewModel(
             val ownDefault = spendableWallets(state.wallets).firstOrNull()?.id
             // A mirrored Draft (issue #93) keeps the other person's Contact
             // Wallet as sent; the leg left to me starts on a Wallet of my own.
-            val unlinked = if (draft.isMirror) {
+            val withoutLinkRows = if (draft.isMirror) {
                 ModalState(
                     mode = TransactionFormMode.ApproveDraft(draft),
                     type = type,
@@ -1376,11 +1376,12 @@ class TransactionsViewModel(
                 description = draft.description.orEmpty(),
                 error = error,
             )
-            // The definitions the Draft lists seed one new row each, in
-            // order (web ADR-0041): the ones of the kind the form opens
-            // with — a Draft states each entry's kind, the form has one.
-            val kind = unlinked.linkKind(state.wallets)
-            val form = unlinked.copy(
+            // The definitions the Draft Transaction lists seed one new row
+            // each, in order (web ADR-0041): the ones of the kind the form
+            // opens with — a Draft Transaction states each entry's kind,
+            // the form has one.
+            val kind = withoutLinkRows.linkKind(state.wallets)
+            val form = withoutLinkRows.copy(
                 linkRows = seededLinkRows(draft.links.filter { it.kind == kind }.map { it.definition_id }),
             )
             // A rejected Approve (error set) reveals the Field Errors on what
@@ -1683,7 +1684,7 @@ class TransactionsViewModel(
     private fun updateModal(transform: (ModalState) -> ModalState) {
         _uiState.update { state ->
             state.modal?.let { before ->
-                state.copy(modal = transform(before).linksOfItsKind(before, state.wallets, state.wallets))
+                state.copy(modal = transform(before).clearingLinksOnKindFlip(before, state.wallets, state.wallets))
             } ?: state
         }
     }
@@ -1698,7 +1699,7 @@ class TransactionsViewModel(
      * issue #166). Never on a recorded Transaction: its type and Wallets
      * are fixed.
      */
-    private fun ModalState.linksOfItsKind(
+    private fun ModalState.clearingLinksOnKindFlip(
         before: ModalState,
         walletsBefore: List<WalletDto>,
         walletsNow: List<WalletDto>,

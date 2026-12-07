@@ -59,9 +59,9 @@ private val SLATE_100 = Color(0xFFF1F5F9)
  * each missing field visibly marked. Three actions per row: Approve, Edit,
  * Discard — no Discard on a mirrored Draft, which says who recorded it
  * instead (issue #93). A row names every Recurring definition its Draft
- * lists, read from [recurringCosts] and [recurringIncomes] (issue #102).
- * The block only reports the taps; the ViewModel owns the calls
- * and the form. Rendered only when there is at least one Draft.
+ * Transaction lists, read from [recurringCosts] and [recurringIncomes]
+ * (issue #102). The block only reports the taps; the ViewModel owns the
+ * calls and the form. Rendered only when there is at least one Draft.
  */
 @Composable
 internal fun DraftTransactionsBlock(
@@ -157,20 +157,14 @@ private fun DraftRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     DraftSubtitle(draft = draft, wallets = wallets)
-                    // Every Recurring definition the Draft lists, in order,
-                    // worded like a ledger row's (web ADR-0041).
-                    if (linked.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.transactions_row_links, linked.joinToString(", ")),
-                            fontSize = 12.sp,
-                            color = Slate500,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .testTag("draft-links-${draft.id}"),
-                        )
-                    }
+                    // Every Recurring definition the Draft Transaction lists,
+                    // in order, worded like a ledger row's (web ADR-0041).
+                    LinkedDefinitionsLine(
+                        names = linked,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .testTag("draft-links-${draft.id}"),
+                    )
                 }
                 val amount = draftSignedAmount(draft, locale)
                 if (amount == null) {

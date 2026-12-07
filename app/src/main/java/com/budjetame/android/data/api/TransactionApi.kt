@@ -235,9 +235,10 @@ data class TransactionTransferUpdateRequest(
  * re-inserts the very same Transaction — same id, same date, and its
  * Recurring `links` as the row carried them, each back on the Occurrence it
  * paid (web ADR-0041; a link's former `id` is accepted and ignored). The
- * backend forbids extra keys, so only these fields exist. A field left at its null default is dropped from the wire
- * (the converter skips default-valued fields even with `explicitNulls`),
- * and the backend reads a missing field as null.
+ * backend forbids extra keys, so only these fields exist. A field left at
+ * its null default is dropped from the wire (the converter skips
+ * default-valued fields even with `explicitNulls`), and the backend reads a
+ * missing field as null.
  */
 @Serializable
 data class TransactionUndoRequest(
