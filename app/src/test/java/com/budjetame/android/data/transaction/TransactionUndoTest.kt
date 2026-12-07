@@ -26,10 +26,11 @@ import org.junit.Test
  * The Transaction undo at the HTTP seam (web ADR-0031, ticket #58): the
  * held row travels to `POST /transactions/undo` field for field — exactly
  * the backend's TransactionUndoRequest keys, which forbids any other — and
- * a 4xx surfaces the server's `detail`. A linked Transaction's `links`
- * (each one's kind, definition and the Occurrence it paid, web ADR-0041)
- * ride the body so the server restores those same Occurrences (ticket
- * #61); a
+ * a 4xx surfaces the server's `detail`, with the rule's code and params
+ * when it named one. A linked Transaction's `links` — every one, in order,
+ * each with its kind, definition and the Occurrence it paid (web ADR-0041,
+ * ticket #103) — ride the body so the server restores those same
+ * Occurrences (ticket #61); a
  * success bumps the data version — every screen, the Recurring ones
  * included, revalidates on it (ADR-0002) — and the pin-taken 422 bumps
  * nothing. A half of a mirrored pair sends back its `mirror_key`, so the
@@ -199,6 +200,38 @@ class TransactionUndoTest {
     }
 
     @Test
+    fun `an undo carries every link in order, the same definition twice included`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
+        val paid = linkedRow.copy(
+            links = listOf(
+                RecurringLinkDto(31, RecurringKind.COST, 4, "2026-07-01"),
+                RecurringLinkDto(32, RecurringKind.COST, 9, "2026-07-15"),
+                RecurringLinkDto(33, RecurringKind.COST, 4, "2026-08-01"),
+            ),
+        )
+
+        repository.undoTransaction(paid)
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(
+            """[{"id":31,"kind":"cost","definition_id":4,"occurrence_date":"2026-07-01"},""" +
+                """{"id":32,"kind":"cost","definition_id":9,"occurrence_date":"2026-07-15"},""" +
+                """{"id":33,"kind":"cost","definition_id":4,"occurrence_date":"2026-08-01"}]""",
+            body["links"].toString(),
+        )
+    }
+
+    @Test
+    fun `an unlinked row's undo carries no links key`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
+
+        repository.undoTransaction(linkedIncome.copy(links = emptyList()))
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(setOf("id", "type", "amount", "date", "wallet_id"), body.keys)
+    }
+
+    @Test
     fun `a successful undo bumps the data version so every screen revalidates`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
         val before = DataVersion.current()
@@ -219,7 +252,12 @@ class TransactionUndoTest {
     }
 
     private suspend fun assertPinTaken(row: TransactionDto) {
-        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"detail":"$PIN_TAKEN"}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(422).setBody(
+                """{"detail":"$PIN_TAKEN","code":"transaction.occurrence_paid",""" +
+                    """"params":{"name":"Gym","date":"2026-08-01"}}""",
+            ),
+        )
         val before = DataVersion.current()
 
         try {
@@ -228,6 +266,8 @@ class TransactionUndoTest {
         } catch (error: ApiException) {
             assertEquals(422, error.status)
             assertEquals(PIN_TAKEN, error.detail)
+            assertEquals("transaction.occurrence_paid", error.code)
+            assertEquals(mapOf("name" to "Gym", "date" to "2026-08-01"), error.params)
         }
         assertEquals(before, DataVersion.current())
     }
@@ -243,7 +283,8 @@ class TransactionUndoTest {
     )
 
     private companion object {
-        /** The backend's exact pin-taken detail (services/transactions.py). */
-        const val PIN_TAKEN = "This Occurrence was already paid by another Transaction"
+        /** The backend's pin-taken detail (services/transactions.py,
+         * `_check_pin_free`); the phone says the rule by its code. */
+        const val PIN_TAKEN = "The Occurrence of 2026-08-01 of the recurring cost 'Gym' was already paid by another Transaction"
     }
 }

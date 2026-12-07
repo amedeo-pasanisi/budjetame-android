@@ -47,7 +47,8 @@ sealed interface DeletedEntity {
     val label: String?
 
     /** A deleted Transaction: replayed to `POST /transactions/undo`, it
-     * comes back with its original id, date and Recurring pin. */
+     * comes back with its original id and date, and every Recurring link
+     * on the Occurrence it paid — all of them or none (web ADR-0041). */
     data class Transaction(val row: TransactionDto) : DeletedEntity {
         override val kind: UndoKind get() = UndoKind.TRANSACTION
         override val id: Int get() = row.id
