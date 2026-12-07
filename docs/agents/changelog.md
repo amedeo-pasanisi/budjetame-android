@@ -24,14 +24,6 @@ Completion criterion: every ticket closed since the last changelog edit is
 represented by exactly one bullet in the right group, and no bullet
 describes work that never landed.
 
-## The first release is M1
+## Cutting a release
 
-The app's first release is the M1 milestone (spec #13: auth, shell,
-wallets, categories, transactions, dashboard). When M1 completes:
-
-1. Rename `[Unreleased]` to `[v1.0.0] — YYYY-MM-DD`, keep its bullets, and
-   start a fresh empty `[Unreleased]` below.
-2. Add the release link at the bottom
-   (`[v1.0.0]: https://github.com/<owner>/<repo>/releases/tag/v1.0.0`),
-   matching the web repo, where every changelog entry is a `v*` tag recorded
-   on GitHub Releases.
+See the release ritual in `docs/build-and-release.md`.

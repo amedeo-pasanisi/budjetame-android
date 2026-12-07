@@ -118,8 +118,8 @@ SemVer (`X.Y.Z`), matching the web repo's release tags. Two values in
 
 ```kotlin
 defaultConfig {
-    versionCode = 10       // monotonically increasing integer (Play requires it)
-    versionName = "1.7.0"  // user-facing version string
+    versionCode = N        // monotonically increasing integer (Play requires it)
+    versionName = "X.Y.Z"  // user-facing version string
 }
 ```
 

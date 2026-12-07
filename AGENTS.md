@@ -17,3 +17,7 @@ single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/age
 ### Changelog
 
 Hand-authored `CHANGELOG.md` at the repo root: after every ticket whose work lands, add one `[Unreleased]` bullet. See `docs/agents/changelog.md`.
+
+### Build and release
+
+No CI: builds, signing, version bumps and the Play upload are manual. See `docs/build-and-release.md`.
