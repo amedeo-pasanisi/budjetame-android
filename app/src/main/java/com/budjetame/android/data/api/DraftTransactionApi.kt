@@ -24,8 +24,9 @@ data class DraftTransactionDto(
     val source_wallet_id: Int? = null,
     val destination_wallet_id: Int? = null,
     val category_id: Int? = null,
-    val recurring_cost_id: Int? = null,
-    val recurring_income_id: Int? = null,
+    /** The Recurring definitions the Draft is meant to pay, in order (web
+     * ADR-0041): none pinned to an Occurrence yet — Approve pins them. */
+    val links: List<DraftLinkDto> = emptyList(),
     val description: String? = null,
     val created_at: String,
     /** Mirroring (web #156; values and readers in Mirroring.kt). */
@@ -39,6 +40,15 @@ data class DraftTransactionDto(
     /** `source_wallet_id` / `destination_wallet_id`: the Transfer leg of a
      * mirrored Draft left for a Wallet of my own; null otherwise. */
     val own_wallet_field: String? = null,
+)
+
+/** One Recurring definition a Draft Transaction is meant to pay (web
+ * ADR-0041): unlike a Transaction's write entry it states its `kind` — a
+ * Draft may have no type yet to tell it. */
+@Serializable
+data class DraftLinkDto(
+    val kind: RecurringKind,
+    val definition_id: Int,
 )
 
 /**

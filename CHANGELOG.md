@@ -11,6 +11,10 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **Transactions** — one Transaction can pay several recurring Occurrences, as on the web app. The form's Recurring select is now a list of link rows, with "＋ Add another recurring cost" (or income) and a ✕ on each row: an Expense, an Income, or a Transfer between one of your Wallets and a Contact Wallet can pay several Recurring Costs or Recurring Incomes at once, or the same one several times — each row pays one more Occurrence, the oldest unpaid first. A link already saved is fixed on its Occurrence: remove it and add another to change it; a frozen definition takes no new link, and a link already on it stays. Each row also has "New recurring cost…" / "New recurring income…", which creates the definition without leaving the form and picks it in that row. A save is all or nothing, and a link that cannot be made is said under the rows, by the name of its definition — frozen, of the other kind, or no longer there. A ledger row names every Recurring definition it pays ("Recurring: Internet, Gas"), and the ledger opened from a Recurring card lists the Transaction under each one. Needs the server of web v1.16.0: its Transaction API carries a list of links and no longer the single-link fields, so v1.15.0 can neither read nor set links against it. (#100)
+
 ## [v1.15.0] — 2026-12-04
 
 ### Added

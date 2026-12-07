@@ -42,6 +42,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -86,6 +87,10 @@ class DraftTransactionsViewModelTest {
     /** A 422 body Approve / Discard answer instead of their rules, when set. */
     private var approveRefusal: String? = null
     private var discardRefusal: String? = null
+
+    /** The Drafts listing as the backend writes it, when a test checks the
+     * wire shape itself instead of the store. */
+    private var draftsJson: String? = null
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -147,6 +152,7 @@ class DraftTransactionsViewModelTest {
             )
             method == "GET" && path == "/api/draft-transactions" -> when {
                 draftsStatus != 200 -> jsonResponse(draftsStatus, """{"detail":"boom"}""")
+                draftsJson != null -> jsonResponse(200, draftsJson!!)
                 else -> jsonResponse(200, json.encodeToString(draftStore.sortedBy { it.id }))
             }
             method == "POST" && approvePath.matches(path) ->
@@ -526,6 +532,58 @@ class DraftTransactionsViewModelTest {
 
         viewModel.onDateChange("2026-11-17")
         assertEquals("2026-11-17", viewModel.uiState.value.modal?.date)
+    }
+
+    @Test
+    fun `a draft's listed definition seeds a link row and the form's approve sends it as a link`() = runBlocking {
+        // The Draft's wire shape (web ADR-0041): `links` lists
+        // {kind, definition_id} entries, none pinned yet.
+        walletStore.add(wallet(1, "Card"))
+        draftStore.add(draft(7))
+        draftsJson = """
+            [{"id":7,"type":"expense","amount":"30.00","date":"2026-11-18","wallet_id":1,
+              "source_wallet_id":null,"destination_wallet_id":null,"category_id":null,
+              "links":[{"kind":"income","definition_id":8},{"kind":"cost","definition_id":3}],
+              "description":"Internet","created_at":"2026-11-19T09:00:00Z",
+              "origin":"assistant","purpose":"new"}]
+        """.trimIndent()
+        createViewModel()
+        awaitState { it.drafts.isNotEmpty() }
+
+        viewModel.editDraft(viewModel.uiState.value.drafts.single())
+
+        // The definition of the kind the form opens with — an Expense pays
+        // Recurring Costs — is a new row; it names no Occurrence yet.
+        val rows = viewModel.uiState.value.modal!!.linkRows
+        assertEquals(listOf<Int?>(3), rows.map { it.definitionId })
+        assertEquals(listOf<Int?>(null), rows.map { it.linkId })
+
+        viewModel.submit()
+        awaitState { it.modal == null }
+
+        val body = json.parseToJsonElement(callsTo("POST", "/api/draft-transactions/7/approve").single().body).jsonObject
+        assertEquals("""[{"definition_id":3}]""", body["links"].toString())
+        assertFalse(body.containsKey("recurring_cost_id"))
+    }
+
+    @Test
+    fun `a draft that lists no definition opens with the link field at rest and sends no links`() = runBlocking {
+        walletStore.add(wallet(1, "Card"))
+        draftStore.add(draft(7))
+        draftsJson = """
+            [{"id":7,"type":"expense","amount":"30.00","date":"2026-11-18","wallet_id":1,
+              "links":[],"description":"Esselunga","created_at":"2026-11-19T09:00:00Z"}]
+        """.trimIndent()
+        createViewModel()
+        awaitState { it.drafts.isNotEmpty() }
+
+        viewModel.editDraft(viewModel.uiState.value.drafts.single())
+        assertEquals(listOf<Int?>(null), viewModel.uiState.value.modal!!.linkRows.map { it.definitionId })
+        viewModel.submit()
+        awaitState { it.modal == null }
+
+        val body = json.parseToJsonElement(callsTo("POST", "/api/draft-transactions/7/approve").single().body).jsonObject
+        assertFalse(body.containsKey("links"))
     }
 
     @Test

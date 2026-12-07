@@ -48,6 +48,7 @@ import com.budjetame.android.ui.common.FieldErrors
 import com.budjetame.android.ui.common.LedgerJump
 import com.budjetame.android.ui.common.UiText
 import com.budjetame.android.ui.common.apiErrorMessage
+import com.budjetame.android.ui.common.linkRuleMessage
 import com.budjetame.android.ui.common.parseAmountInput
 import com.budjetame.android.ui.common.ruleMessage
 import com.budjetame.android.ui.common.ruleMessageOr
@@ -204,6 +205,10 @@ class TransactionsViewModel(
         /** The inline "New category…" modal stacked on the Transaction form
          * (ADR-0013), null = closed. */
         val categoryCreate: CategoryCreateState? = null,
+        /** The inline "New recurring cost…" / "New recurring income…"
+         * modal a link row stacked on the Transaction form (web ADR-0013),
+         * null = closed. */
+        val definitionCreate: DefinitionCreateState? = null,
     ) {
         /** The Shared Expense part of the form while "Split with others" is on
          * (issue #90): the paying Wallets, the people with their Shares,
@@ -276,13 +281,11 @@ class TransactionsViewModel(
      * Create and edit share one modal: the Type selector appears only while
      * creating (type is immutable once recorded), and the single-tap
      * delete (its Undo in the shell's stack, ticket #58) only while
-     * editing. `recurringCostId` is the Recurring
-     * Cost link pick — an Expense's, or a Transfer-to-a-Contact-Wallet's
-     * (web issue #99 / ADR-0027); null = none (web issue #57).
-     * `recurringIncomeId` is the Recurring Income link pick, the mirror —
-     * an Income's, or a Transfer-from-a-Contact-Wallet's (web issue #61/
-     * #99). The wallet pair is frozen while editing, so a link can never be
-     * re-pointed out of qualification: the backend rejects such a write.
+     * editing. `linkRows` are the Recurring links as rows (web ADR-0041,
+     * RecurringLinkRows.kt): Recurring Costs for an Expense or a Transfer
+     * to a Contact Wallet, Recurring Incomes for an Income or a Transfer
+     * from one (ADR-0008). The wallet pair is frozen while editing, so the
+     * kind of an edited Transaction's links never changes.
      */
     data class ModalState(
         /** What the form is for: create, edit, or approve a Draft or a
@@ -295,8 +298,7 @@ class TransactionsViewModel(
         val sourceWalletId: Int? = null,
         val destinationWalletId: Int? = null,
         val categoryId: Int? = null,
-        val recurringCostId: Int? = null,
-        val recurringIncomeId: Int? = null,
+        val linkRows: List<LinkRow> = EMPTY_LINK_ROWS,
         val description: String = "",
         /** The Geographic Location's coordinates (ticket #29), null = none. */
         val location: LatLng? = null,
@@ -739,8 +741,9 @@ class TransactionsViewModel(
                     sourceWalletId = transaction.source_wallet_id,
                     destinationWalletId = transaction.destination_wallet_id,
                     categoryId = transaction.category_id,
-                    recurringCostId = transaction.recurring_cost_id,
-                    recurringIncomeId = transaction.recurring_income_id,
+                    // Every link the Transaction carries is a row, locked
+                    // on its definition with its pin (web ADR-0041).
+                    linkRows = savedLinkRows(transaction),
                     description = transaction.description.orEmpty(),
                     // The stored Geographic Location seeds the form's
                     // location and its Place reference (ADR-0005) — an edit
@@ -771,8 +774,6 @@ class TransactionsViewModel(
                         type = value,
                         sharedExpense = null,
                         categoryId = null,
-                        recurringCostId = null,
-                        recurringIncomeId = null,
                         sourceWalletId = modal.sourceWalletId ?: active.firstOrNull()?.id,
                         destinationWalletId = modal.destinationWalletId
                             ?: (active.getOrNull(1)?.id ?: active.firstOrNull()?.id),
@@ -787,13 +788,11 @@ class TransactionsViewModel(
                         sharedExpense = null,
                         walletId = modal.walletId ?: spendable.firstOrNull()?.id,
                         categoryId = null,
-                        recurringCostId = null,
                         error = null,
                     )
                     TransactionType.EXPENSE -> modal.copy(
                         type = value,
                         categoryId = null,
-                        recurringIncomeId = null,
                         error = null,
                     )
                     TransactionType.OPENING_BALANCE -> modal
@@ -824,15 +823,11 @@ class TransactionsViewModel(
 
     fun onCategoryChange(categoryId: Int?) = updateModal { it.copy(categoryId = categoryId, error = null) }
 
-    /** The Expense form's Recurring Cost link pick (web issue #57): null =
-     * no link (or, on an edit of a linked Expense, unlinking). */
-    fun onRecurringCostChange(costId: Int?) =
-        updateModal { it.copy(recurringCostId = costId, error = null) }
+    // --- Recurring links (web ADR-0041, issue #100) ---
 
-    /** The Income form's Recurring Income link pick (web issue #61), the
-     * mirror: null = no link (or, on an edit of a linked Income, unlinking). */
-    fun onRecurringIncomeChange(incomeId: Int?) =
-        updateModal { it.copy(recurringIncomeId = incomeId, error = null) }
+    /** The link rows' pick, remove and "add another", and the inline
+     * creation of a definition from a row. */
+    val links = RecurringLinksForm(_uiState, viewModelScope, recurringCosts, recurringIncomes)
 
     fun onDescriptionChange(value: String) =
         updateModal { it.copy(description = value.take(DESCRIPTION_MAX_LENGTH), error = null) }
@@ -985,6 +980,7 @@ class TransactionsViewModel(
             val modal = state.modal
             if (modal == null || modal.isEditing || modal.busy) return@update state
             if (state.walletCreate != null || state.categoryCreate != null) return@update state
+            if (state.definitionCreate != null) return@update state
             state.copy(
                 walletCreate = WalletCreateState(
                     target = target,
@@ -1044,9 +1040,14 @@ class TransactionsViewModel(
                             WalletFieldTarget.DESTINATION -> form.copy(destinationWalletId = created.id)
                         }
                     }
+                    val allWallets = state.wallets + created
                     state.copy(
-                        wallets = state.wallets + created,
-                        modal = transactionModal ?: state.modal,
+                        wallets = allWallets,
+                        // The new Wallet can change what the form may link
+                        // (a Transfer leg that is now a Contact Wallet).
+                        modal = state.modal?.let { before ->
+                            transactionModal?.linksOfItsKind(before, state.wallets, allWallets)
+                        } ?: state.modal,
                         walletCreate = null,
                     )
                 }
@@ -1077,6 +1078,7 @@ class TransactionsViewModel(
             val modal = state.modal
             if (modal == null || modal.isTransfer || modal.busy) return@update state
             if (state.categoryCreate != null || state.walletCreate != null) return@update state
+            if (state.definitionCreate != null) return@update state
             val locked = when (modal.type) {
                 TransactionType.INCOME -> CategoryType.INCOME
                 else -> CategoryType.EXPENSE
@@ -1316,7 +1318,7 @@ class TransactionsViewModel(
             val ownDefault = spendableWallets(state.wallets).firstOrNull()?.id
             // A mirrored Draft (issue #93) keeps the other person's Contact
             // Wallet as sent; the leg left to me starts on a Wallet of my own.
-            val form = if (draft.isMirror) {
+            val unlinked = if (draft.isMirror) {
                 ModalState(
                     mode = TransactionFormMode.ApproveDraft(draft),
                     type = type,
@@ -1335,8 +1337,6 @@ class TransactionsViewModel(
                         else -> draft.destination_wallet_id
                     },
                     categoryId = if (transfer) null else draft.category_id,
-                    recurringCostId = draft.recurring_cost_id,
-                    recurringIncomeId = draft.recurring_income_id,
                     description = draft.description.orEmpty(),
                     error = error,
                     // Edit opens with no banner, but says what is left to do.
@@ -1364,10 +1364,15 @@ class TransactionsViewModel(
                     null
                 },
                 categoryId = if (transfer) null else draft.category_id,
-                recurringCostId = draft.recurring_cost_id,
-                recurringIncomeId = draft.recurring_income_id,
                 description = draft.description.orEmpty(),
                 error = error,
+            )
+            // The definitions the Draft lists seed one new row each, in
+            // order (web ADR-0041): the ones of the kind the form opens
+            // with — a Draft states each entry's kind, the form has one.
+            val kind = unlinked.linkKind(state.wallets)
+            val form = unlinked.copy(
+                linkRows = seededLinkRows(draft.links.filter { it.kind == kind }.map { it.definition_id }),
             )
             // A rejected Approve (error set) reveals the Field Errors on what
             // the Draft is missing at once, beside the rule banner; Edit opens
@@ -1412,9 +1417,9 @@ class TransactionsViewModel(
                 onDraftApproved(draft, saved)
             } catch (error: ApiException) {
                 updateModal {
-                    it.copy(
-                        submitting = false,
-                        error = if (error.status == 422) {
+                    it.refused(
+                        error,
+                        banner = if (error.status == 422) {
                             draftApproveRuleMessage(draft, error)
                         } else {
                             DRAFT_APPROVE_ERROR
@@ -1513,9 +1518,9 @@ class TransactionsViewModel(
                 }
             } catch (error: ApiException) {
                 updateModal {
-                    it.copy(
-                        submitting = false,
-                        error = apiErrorMessage(
+                    it.refused(
+                        error,
+                        banner = apiErrorMessage(
                             error,
                             UiText.of(R.string.errors_transactions_conflict),
                             UiText.of(R.string.errors_transactions_create),
@@ -1570,9 +1575,9 @@ class TransactionsViewModel(
                 }
             } catch (error: ApiException) {
                 updateModal {
-                    it.copy(
-                        submitting = false,
-                        error = apiErrorMessage(
+                    it.refused(
+                        error,
+                        banner = apiErrorMessage(
                             error,
                             UiText.of(R.string.errors_transactions_conflict),
                             UiText.of(R.string.errors_transactions_save),
@@ -1585,10 +1590,20 @@ class TransactionsViewModel(
         }
     }
 
-    private fun draftOf(modal: ModalState, wallets: List<WalletDto>): TransactionDraft {
-        val source = modal.sourceWalletId?.let { id -> wallets.find { it.id == id } }
-        val destination = modal.destinationWalletId?.let { id -> wallets.find { it.id == id } }
-        return TransactionDraft(
+    /**
+     * A refused Save on the form: a link the server refuses (web ADR-0041)
+     * is said under the link rows, from the catalog by its code — the 403
+     * of a definition that is gone included; any other refusal is the
+     * [banner]. Nothing was saved in part either way.
+     */
+    private fun ModalState.refused(error: ApiException, banner: UiText): ModalState {
+        val atLinks = error.linkRuleMessage()
+            ?: return copy(submitting = false, error = banner)
+        return copy(submitting = false, fieldErrors = mapOf(TransactionFields.LINKS to atLinks))
+    }
+
+    private fun draftOf(modal: ModalState, wallets: List<WalletDto>): TransactionDraft =
+        TransactionDraft(
             type = modal.type,
             // The tolerant Amount Input (ADR-0009) sends the parsed value —
             // "17,5" reaches the API as "17.5" — never the typed text. Only
@@ -1599,31 +1614,11 @@ class TransactionsViewModel(
             sourceWalletId = if (modal.isTransfer) modal.sourceWalletId else null,
             destinationWalletId = if (modal.isTransfer) modal.destinationWalletId else null,
             categoryId = if (modal.isTransfer) null else modal.categoryId,
-            // A picked link rides only where the form may carry it — an
-            // Expense on a Recurring Cost, an Income on a Recurring Income,
-            // and a Transfer only on the qualifying pair and direction (web
-            // issue #99 / ADR-0027: source = Contact Wallet receives a
-            // Recurring Income, destination = Contact Wallet pays a
-            // Recurring Cost) — so a stale pick (a pair changed after the
-            // pick) can never ride along to the API. The type reset drops a
-            // pick, and this guard keeps a stray one off the wire; a link
-            // change is a PATCH key the form sends only when the pick
-            // actually changed (the stored pin must survive a mere
-            // amount/date edit).
-            recurringCostId = when {
-                modal.type == TransactionType.EXPENSE -> modal.recurringCostId
-                modal.type == TransactionType.TRANSFER &&
-                    transferCostLinkQualifies(source, destination) -> modal.recurringCostId
-                else -> null
-            },
-            recurringCostTouched = modal.recurringCostId != modal.editing?.recurring_cost_id,
-            recurringIncomeId = when {
-                modal.type == TransactionType.INCOME -> modal.recurringIncomeId
-                modal.type == TransactionType.TRANSFER &&
-                    transferIncomeLinkQualifies(source, destination) -> modal.recurringIncomeId
-                else -> null
-            },
-            recurringIncomeTouched = modal.recurringIncomeId != modal.editing?.recurring_income_id,
+            // The complete list of links the Transaction should end with,
+            // in row order (web ADR-0041) — none for a form that carries no
+            // link, and none for an edit that touched no link: the stored
+            // pins must survive a mere amount or date edit.
+            links = linksToSend(modal.linkRows, modal.linkKind(wallets), modal.editing),
             description = modal.description.trim().ifEmpty { null },
             // The form's location rides as-is; the Place only ever travels with
             // coordinates — a locationless form clears the place keys on the
@@ -1632,7 +1627,6 @@ class TransactionsViewModel(
             location = modal.location,
             place = modal.place.takeIf { modal.location != null },
         )
-    }
 
     /** A refused Approve's banner: a mirrored Draft (issue #93, web #156)
      * says the rule by its code, else what is left to do — pick my own
@@ -1679,9 +1673,26 @@ class TransactionsViewModel(
 
     private fun updateModal(transform: (ModalState) -> ModalState) {
         _uiState.update { state ->
-            state.modal?.let { state.copy(modal = transform(it)) } ?: state
+            state.modal?.let { before ->
+                state.copy(modal = transform(before).linksOfItsKind(before, state.wallets, state.wallets))
+            } ?: state
         }
     }
+
+    /**
+     * The form after a change, its link rows still of the kind it carries
+     * (web ADR-0041): a change of type or of a Transfer's Wallets that
+     * changes the kind — Recurring Costs, Recurring Incomes, or no link —
+     * clears the rows, which were picked for the other kind, so a link of
+     * the wrong kind never reaches the API. Never on a recorded
+     * Transaction: its type and Wallets are fixed.
+     */
+    private fun ModalState.linksOfItsKind(
+        before: ModalState,
+        walletsBefore: List<WalletDto>,
+        walletsNow: List<WalletDto>,
+    ): ModalState =
+        if (isEditing || linkKind(walletsNow) == before.linkKind(walletsBefore)) this else copy(linkRows = EMPTY_LINK_ROWS)
 
     private fun updateWalletCreate(transform: (WalletModalState) -> WalletModalState) {
         _uiState.update { state ->

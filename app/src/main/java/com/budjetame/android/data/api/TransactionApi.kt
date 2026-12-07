@@ -50,6 +50,44 @@ val CategoryType.transactionType: TransactionType
 val TransactionType.categoryType: CategoryType?
     get() = CategoryType.entries.find { it.transactionType == this }
 
+/** The two kinds of Recurring definition a link can name (web ADR-0041);
+ * the wire values match the backend's. */
+@Serializable
+enum class RecurringKind {
+    @SerialName("cost") COST,
+    @SerialName("income") INCOME,
+}
+
+/**
+ * One Recurring link of a Transaction (web ADR-0041, web issue #165): the
+ * link's own `id` — what an edit names to keep it — the `kind` and
+ * `definition_id` of the Recurring Cost or Recurring Income it pays (the
+ * two kinds number their definitions apart), and `occurrence_date`, the
+ * Occurrence pinned at link time and never reassigned. A link stored
+ * before a pin was required may carry none.
+ */
+@Serializable
+data class RecurringLinkDto(
+    val id: Int,
+    val kind: RecurringKind,
+    val definition_id: Int,
+    val occurrence_date: String? = null,
+)
+
+/**
+ * One entry of the list of links a write wants the Transaction to end with
+ * (web ADR-0041): exactly one of the two — `link_id` keeps a link the
+ * Transaction already has, with its pin; `definition_id` asks for a new
+ * link, which pays that definition's oldest Unpaid, un-Skipped Occurrence.
+ * The kind is never sent: the Transaction's type and, for a Transfer, its
+ * direction pick it (ADR-0008). The unset one stays off the wire.
+ */
+@Serializable
+data class RecurringLinkWrite(
+    val link_id: Int? = null,
+    val definition_id: Int? = null,
+)
+
 /**
  * A Transaction as seen through the API. Expense/Income/Opening Balance fill
  * `wallet_id`; a Transfer fills `source_wallet_id` and
@@ -66,9 +104,9 @@ data class TransactionDto(
     val source_wallet_id: Int? = null,
     val destination_wallet_id: Int? = null,
     val category_id: Int? = null,
-    val recurring_cost_id: Int? = null,
-    val recurring_income_id: Int? = null,
-    val occurrence_date: String? = null,
+    /** The Recurring links, in the order they were made (web ADR-0041):
+     * empty when the Transaction pays nothing recurring. */
+    val links: List<RecurringLinkDto> = emptyList(),
     val description: String? = null,
     val latitude: String? = null,
     val longitude: String? = null,
@@ -108,20 +146,17 @@ const val TRANSACTION_PAGE_LIMIT = 50
  * are created by the Wallet lifecycle). Expense/Income fill `wallet_id`
  * (plus an optional matching `category_id`); a Transfer fills
  * `source_wallet_id` and `destination_wallet_id` and never carries a
- * Category. `recurring_cost_id` is the optional Recurring Cost link (web
- * issue #57, ADR-0027): an Expense — or a Transfer whose destination is a
- * Contact Wallet — may carry it, paying the cost's oldest Unpaid
- * Occurrence at link time. `recurring_income_id` is the optional
- * Recurring Income link (web issue #61, ADR-0027), the mirror: an Income
- * — or a Transfer whose source is a Contact Wallet — may carry it. A
- * Transaction is one type, so at most one of the two keys is ever set.
+ * Category. `links` is the ordered list of Recurring links the Transaction
+ * pays (web ADR-0041): each entry names a `definition_id` of the kind the
+ * Transaction carries — a Recurring Cost for an Expense or a Transfer to a
+ * Contact Wallet, a Recurring Income for an Income or a Transfer from one
+ * (ADR-0008) — and pays its oldest Unpaid Occurrence, in list order.
  * Amounts travel as strings; `date` is the calendar day in Europe/Rome
- * (CONTEXT.md). Null fields are omitted from the wire body (the converter
- * skips default-valued fields), so a Transfer never sends
- * `wallet_id`/`category_id`, an unlinked Transaction never sends the link
- * keys, an unlinked Expense never sends `recurring_cost_id`, an unlinked
- * Income never sends `recurring_income_id`, and an Expense never sends
- * the Transfer legs.
+ * (CONTEXT.md). Default-valued fields are omitted from the wire body (the
+ * converter skips them), so a Transfer never sends
+ * `wallet_id`/`category_id`, an Expense never sends the Transfer legs, and
+ * an unlinked Transaction never sends `links` — on a create an absent
+ * list is no links.
  */
 @Serializable
 data class TransactionCreateRequest(
@@ -132,8 +167,7 @@ data class TransactionCreateRequest(
     val source_wallet_id: Int? = null,
     val destination_wallet_id: Int? = null,
     val category_id: Int? = null,
-    val recurring_cost_id: Int? = null,
-    val recurring_income_id: Int? = null,
+    val links: List<RecurringLinkWrite> = emptyList(),
     val description: String? = null,
     // The optional Geographic Location (ticket #29): coordinates as decimal
     // strings plus the Place reference (ADR-0005). Null = omitted from the
@@ -146,17 +180,18 @@ data class TransactionCreateRequest(
 )
 
 /**
- * Edit an Expense or Income whose recurring link is untouched (or that
- * carries none): amount, date, and description are always sent (`null`
- * description clears it); `category_id` is always sent too — a field present
- * in the PATCH is applied even when null, which is how clearing the Category
- * works. The absent `recurring_cost_id`/`recurring_income_id` keys mean the
- * stored links stay pinned: a mere amount, date, or Category edit never
- * reassigns the Occurrence a link pays. An Expense's PATCH always takes this
- * shape when its cost pick is unchanged, an Income's when its income pick is
- * unchanged — the backend rejects a mismatched link key (a cost key on an
- * Income, an income key on an Expense), so the key a type never carries
- * must not exist on the wire.
+ * Edit an Expense or Income: amount, date, and description are always sent
+ * (`null` description clears it); `category_id` is always sent too — a
+ * field present in the PATCH is applied even when null, which is how
+ * clearing the Category works.
+ *
+ * `links` is the complete ordered list of Recurring links the Transaction
+ * should end with (web ADR-0041): an entry naming a `link_id` keeps that
+ * link and its pin, one naming a `definition_id` adds a link, and a link
+ * the list leaves out is removed, freeing its Occurrence. Left null it
+ * stays off the wire and the stored links and their pins are untouched —
+ * a date or amount edit never sends them; an empty list removes them all.
+ *
  * The location's four keys are always on the wire (no defaults): values
  * set the Geographic Location, explicit nulls clear it — the backend
  * applies a present key even when null (ADR-0005 parity, ticket #29), so
@@ -164,11 +199,12 @@ data class TransactionCreateRequest(
  * it.
  */
 @Serializable
-data class TransactionExpenseIncomeUpdateRequest(
+data class TransactionUpdateRequest(
     val amount: String,
     val date: String,
     val category_id: Int?,
     val description: String?,
+    val links: List<RecurringLinkWrite>? = null,
     val latitude: String?,
     val longitude: String?,
     val place_name: String?,
@@ -176,119 +212,17 @@ data class TransactionExpenseIncomeUpdateRequest(
 )
 
 /**
- * Edit an Expense whose Recurring Cost link the form changed (web issue
- * #57): every field is sent — `recurring_cost_id` present with a value
- * links (or relinks), paying the cost's oldest Unpaid Occurrence at that
- * moment; present as null it unlinks, freeing the Occurrence. The key is
- * always on the wire here, null included (the converter's `explicitNulls`) —
- * that is what tells the backend to apply the change instead of leaving the
- * stored pin untouched. `recurring_income_id` never exists on this shape:
- * the backend rejects it on anything but an Income.
- */
-@Serializable
-data class TransactionExpenseLinkUpdateRequest(
-    val amount: String,
-    val date: String,
-    val category_id: Int?,
-    val description: String?,
-    val recurring_cost_id: Int?,
-    val latitude: String?,
-    val longitude: String?,
-    val place_name: String?,
-    val place_id: String?,
-)
-
-/**
- * Edit an Income whose Recurring Income link the form changed (web issue
- * #61), the mirror of the Expense-link shape: `recurring_income_id` present
- * with a value links (or relinks), paying the income's oldest Unpaid
- * Occurrence at that moment; present as null it unlinks, freeing the
- * Occurrence. The key is always on the wire here, null included (the
- * converter's `explicitNulls`) — that is what tells the backend to apply
- * the change instead of leaving the stored pin untouched.
- * `recurring_cost_id` never exists on this shape: the backend rejects it on
- * anything but an Expense.
- */
-@Serializable
-data class TransactionIncomeLinkUpdateRequest(
-    val amount: String,
-    val date: String,
-    val category_id: Int?,
-    val description: String?,
-    val recurring_income_id: Int?,
-    val latitude: String?,
-    val longitude: String?,
-    val place_name: String?,
-    val place_id: String?,
-)
-
-/**
- * Edit a Transfer: amount, date, and description are always sent;
- * `category_id` is absent — the backend rejects a `category_id` key on a
- * Transfer even when it is null, so the field must not exist on the wire.
- * The recurring link keys are absent too: a Transfer whose link is
- * untouched travels in this shape, and the stored pin survives a mere
- * amount/date edit (web issue #99 / ADR-0027: the backend applies a
- * present key even when null, so an untouched link must not be present).
- * The location's four keys are always on the wire, like the other edit
- * shapes (see TransactionExpenseIncomeUpdateRequest).
+ * Edit a Transfer: the Expense/Income edit without `category_id` — the
+ * backend rejects that key on a Transfer even when it is null, so the
+ * field must not exist on the wire. `links` follows the same contract as
+ * [TransactionUpdateRequest]'s.
  */
 @Serializable
 data class TransactionTransferUpdateRequest(
     val amount: String,
     val date: String,
     val description: String?,
-    val latitude: String?,
-    val longitude: String?,
-    val place_name: String?,
-    val place_id: String?,
-)
-
-/**
- * Edit a Transfer whose Recurring Cost link the form changed (web issue
- * #99 / ADR-0027), the mirror of the Expense-link shape: a Transfer may
- * carry the Recurring Cost link only when its destination is a Contact
- * Wallet and its source is not — money out to a tracked person. The
- * pair is immutable on edit, so the stored legs are the pair the write
- * leaves in place; the backend rejects a link-set on a pair that does not
- * qualify (never silently severed), while unlinking always succeeds.
- * `recurring_cost_id` present with a value links (or relinks), paying the
- * cost's oldest Unpaid Occurrence at that moment; present as null it
- * unlinks, freeing the Occurrence. The key is always on the wire here,
- * null included (the converter's `explicitNulls`) — that is what tells
- * the backend to apply the change instead of leaving the stored pin
- * untouched. `recurring_income_id` never exists on this shape; a
- * Transfer's untouched income link stays absent, exactly like the plain
- * shape's. No `category_id` key on the wire.
- */
-@Serializable
-data class TransactionTransferCostLinkUpdateRequest(
-    val amount: String,
-    val date: String,
-    val description: String?,
-    val recurring_cost_id: Int?,
-    val latitude: String?,
-    val longitude: String?,
-    val place_name: String?,
-    val place_id: String?,
-)
-
-/**
- * Edit a Transfer whose Recurring Income link the form changed (web issue
- * #99 / ADR-0027), the mirror of the Income-link shape: a Transfer may
- * carry the Recurring Income link only when its source is a Contact
- * Wallet and its destination is not — money in from a tracked person.
- * Same edit contract as the cost side: `recurring_income_id` present with
- * a value links (or relinks) on a qualifying pair, present as null
- * unlinks, always on the wire here. `recurring_cost_id` never exists on
- * this shape; no `category_id` key on the wire.
- */
-@Serializable
-data class TransactionTransferIncomeLinkUpdateRequest(
-    val amount: String,
-    val date: String,
-    val description: String?,
-    val recurring_income_id: Int?,
+    val links: List<RecurringLinkWrite>? = null,
     val latitude: String?,
     val longitude: String?,
     val place_name: String?,
@@ -298,10 +232,10 @@ data class TransactionTransferIncomeLinkUpdateRequest(
 /**
  * Undo a Transaction delete (web ADR-0031, ticket #58): the row the client
  * held when the user deleted it, sent back field for field so the server
- * re-inserts the very same Transaction — same id, same date, same
- * Recurring pin (`recurring_cost_id`/`recurring_income_id` with the
- * `occurrence_date` it paid). The backend forbids extra keys, so only these
- * fields exist. A field left at its null default is dropped from the wire
+ * re-inserts the very same Transaction — same id, same date, and its
+ * Recurring `links` as the row carried them, each back on the Occurrence it
+ * paid (web ADR-0041; a link's former `id` is accepted and ignored). The
+ * backend forbids extra keys, so only these fields exist. A field left at its null default is dropped from the wire
  * (the converter skips default-valued fields even with `explicitNulls`),
  * and the backend reads a missing field as null.
  */
@@ -315,9 +249,7 @@ data class TransactionUndoRequest(
     val source_wallet_id: Int? = null,
     val destination_wallet_id: Int? = null,
     val category_id: Int? = null,
-    val recurring_cost_id: Int? = null,
-    val recurring_income_id: Int? = null,
-    val occurrence_date: String? = null,
+    val links: List<RecurringLinkDto> = emptyList(),
     val description: String? = null,
     val latitude: String? = null,
     val longitude: String? = null,
@@ -345,10 +277,11 @@ data class TransactionDeleteResultDto(
  * matching a Transfer on either leg), a Category, an inclusive Europe/Rome
  * date range, the Description needle (case-insensitive, accent-exact,
  * literal), and the Recurring link (web issue #86): a specific definition
- * id narrows to the Transactions linked to exactly that Recurring Cost or
- * Recurring Income. At most one of the two recurring keys is ever sent —
- * the filter bar's Recurring select is a single pick, and a Transaction is
- * one type, so the two can never both apply; a missing or foreign
+ * id narrows to the Transactions with a link to that Recurring Cost or
+ * Recurring Income — a Transaction that pays several definitions is listed
+ * under each (web ADR-0041). At most one of the two recurring keys is ever
+ * sent — the filter bar's Recurring select is a single pick, and a
+ * Transaction's links are one kind; a missing or foreign
  * definition id answers 403 like the other filters. Web issue #136 adds
  * the Transaction type (`type`, the backend's enum word; absent = every
  * type) and Uncategorized (`uncategorized=true`: the Expenses and Incomes
@@ -403,54 +336,18 @@ interface TransactionApi {
     @POST("shared-expenses")
     suspend fun createSharedExpense(@Body body: SharedExpenseCreateRequest): SharedExpenseResultDto
 
-    /** PATCH for an Expense/Income whose Recurring Cost link is untouched:
-     * `category_id` is always present, `recurring_cost_id` never is. */
+    /** PATCH for an Expense or Income: `category_id` is always present. */
     @PATCH("transactions/{id}")
-    suspend fun updateExpenseIncome(
+    suspend fun update(
         @Path("id") id: Int,
-        @Body body: TransactionExpenseIncomeUpdateRequest,
+        @Body body: TransactionUpdateRequest,
     ): TransactionDto
 
-    /** PATCH for an Expense whose Recurring Cost link the form changed:
-     * `recurring_cost_id` is always present — a value links, null unlinks. */
-    @PATCH("transactions/{id}")
-    suspend fun updateExpenseLink(
-        @Path("id") id: Int,
-        @Body body: TransactionExpenseLinkUpdateRequest,
-    ): TransactionDto
-
-    /** PATCH for an Income whose Recurring Income link the form changed:
-     * `recurring_income_id` is always present — a value links, null unlinks. */
-    @PATCH("transactions/{id}")
-    suspend fun updateIncomeLink(
-        @Path("id") id: Int,
-        @Body body: TransactionIncomeLinkUpdateRequest,
-    ): TransactionDto
-
-    /** PATCH for a Transfer: no `category_id` key on the wire, and the link
-     * keys absent too — an untouched link stays pinned. */
+    /** PATCH for a Transfer: no `category_id` key on the wire. */
     @PATCH("transactions/{id}")
     suspend fun updateTransfer(
         @Path("id") id: Int,
         @Body body: TransactionTransferUpdateRequest,
-    ): TransactionDto
-
-    /** PATCH for a Transfer whose Recurring Cost link the form changed:
-     * `recurring_cost_id` is always present — a value links on a
-     * qualifying pair, null unlinks. */
-    @PATCH("transactions/{id}")
-    suspend fun updateTransferCostLink(
-        @Path("id") id: Int,
-        @Body body: TransactionTransferCostLinkUpdateRequest,
-    ): TransactionDto
-
-    /** PATCH for a Transfer whose Recurring Income link the form changed:
-     * `recurring_income_id` is always present — a value links on a
-     * qualifying pair, null unlinks. */
-    @PATCH("transactions/{id}")
-    suspend fun updateTransferIncomeLink(
-        @Path("id") id: Int,
-        @Body body: TransactionTransferIncomeLinkUpdateRequest,
     ): TransactionDto
 
     /** 200 with the Cash negative-balance indicator; 422 on a frozen Wallet
@@ -460,8 +357,8 @@ interface TransactionApi {
 
     /** 201 with the re-inserted Transaction under its original id; 403 when
      * a referenced Wallet, Category or definition is foreign or gone, 422
-     * on a rule error (the pinned Occurrence already paid, a frozen
-     * Wallet). */
+     * on a rule error (a pinned Occurrence already paid, a frozen
+     * Wallet); nothing is restored in part. */
     @POST("transactions/undo")
     suspend fun undo(@Body body: TransactionUndoRequest): TransactionDto
 }

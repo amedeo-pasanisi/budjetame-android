@@ -6,6 +6,7 @@
     <string name="transactions_filters">Filtri</string>
     <string name="transactions_search_placeholder">Cerca transazioni…</string>
     <string name="transactions_frozen_banner">Questo portafoglio è congelato — la sua cronologia è visibile ma in sola lettura.</string>
+    <string name="transactions_row_links">Ricorrenti: %1$s</string>
     <string name="transactions_export_to_excel">Esporta in Excel</string>
     <string name="transactions_exporting">Esportazione…</string>
     <string name="transactions_export_save_error">Impossibile salvare il file di esportazione.</string>

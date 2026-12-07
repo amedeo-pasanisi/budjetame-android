@@ -39,6 +39,43 @@ fun ApiException.ruleMessage(): UiText? {
     return ruleMessage(code, params) ?: detail?.let(::serverMessage)
 }
 
+/**
+ * The rules a Recurring link can be refused for (web ADR-0041), by code —
+ * the web's `LINK_RULES` (frontend/src/ruleErrors.ts): the Transaction form
+ * says them under its link rows rather than in the banner. Listed one by
+ * one, so a code is never routed by the look of its name: a new link rule
+ * the server names is added here and to [RULES]. Most carry the
+ * definition's `name`, and the Occurrence's `date` where one is at stake.
+ */
+val LINK_RULES: Set<String> = setOf(
+    "transaction.recurring_cost_not_found",
+    "transaction.recurring_income_not_found",
+    "transaction.frozen_recurring_cost",
+    "transaction.frozen_recurring_income",
+    "transaction.cost_link_expense_only",
+    "transaction.income_link_income_only",
+    "transaction.cost_link_destination",
+    "transaction.income_link_source",
+    "transaction.contact_to_contact_link",
+    "transaction.link_transfer_pair",
+    "transaction.link_not_on_transaction",
+    "transaction.link_listed_twice",
+    "transaction.link_occurrence_twice",
+    "transaction.occurrence_paid",
+)
+
+/**
+ * What this failure says under the Transaction form's link rows, when it
+ * is one of [LINK_RULES]: the catalog sentence for its code — never the
+ * server's English `detail` — or, when a param its sentence needs is
+ * missing, the plain "could not be saved" line. Null for any other
+ * failure, which the form says in its banner.
+ */
+fun ApiException.linkRuleMessage(): UiText? {
+    val code = code?.takeIf { it in LINK_RULES } ?: return null
+    return ruleMessage(code, params) ?: UiText.of(R.string.transaction_form_links_refused)
+}
+
 /** This failure's rule sentence ([ApiException.ruleMessage]) when it named
  * one, else [fallback]: for refusals whose screen shows one fixed line
  * otherwise (a Draft's Discard). */
@@ -79,14 +116,22 @@ private val RULES: Map<String, Rule> = mapOf(
     "transaction.wallet_required" to rule(R.string.rule_transaction_wallet_required),
     "transaction.wallets_transfer_only" to rule(R.string.rule_transaction_wallets_transfer_only),
     "transaction.income_on_contact" to rule(R.string.rule_transaction_income_on_contact),
-    "transaction.cost_link_expense_only" to rule(R.string.rule_transaction_cost_link_expense_only),
-    "transaction.income_link_income_only" to rule(R.string.rule_transaction_income_link_income_only),
-    "transaction.cost_link_destination" to rule(R.string.rule_transaction_cost_link_destination),
-    "transaction.income_link_source" to rule(R.string.rule_transaction_income_link_source),
+    // Recurring links (web ADR-0041): a refusal names its definition, and
+    // the Occurrence where one is at stake.
+    "transaction.cost_link_expense_only" to rule(R.string.rule_transaction_cost_link_expense_only, "name"),
+    "transaction.income_link_income_only" to rule(R.string.rule_transaction_income_link_income_only, "name"),
+    "transaction.cost_link_destination" to rule(R.string.rule_transaction_cost_link_destination, "name"),
+    "transaction.income_link_source" to rule(R.string.rule_transaction_income_link_source, "name"),
     "transaction.contact_to_contact_link" to rule(R.string.rule_transaction_contact_to_contact_link),
-    "transaction.frozen_recurring_cost" to rule(R.string.rule_transaction_frozen_recurring_cost),
-    "transaction.frozen_recurring_income" to rule(R.string.rule_transaction_frozen_recurring_income),
-    "transaction.occurrence_paid" to rule(R.string.rule_transaction_occurrence_paid),
+    "transaction.frozen_recurring_cost" to rule(R.string.rule_transaction_frozen_recurring_cost, "name"),
+    "transaction.frozen_recurring_income" to rule(R.string.rule_transaction_frozen_recurring_income, "name"),
+    "transaction.occurrence_paid" to rule(R.string.rule_transaction_occurrence_paid, "date", "name"),
+    "transaction.link_occurrence_twice" to rule(R.string.rule_transaction_link_occurrence_twice, "name", "date"),
+    "transaction.link_transfer_pair" to rule(R.string.rule_transaction_link_transfer_pair),
+    "transaction.link_not_on_transaction" to rule(R.string.rule_transaction_link_not_on_transaction),
+    "transaction.link_listed_twice" to rule(R.string.rule_transaction_link_listed_twice, "name"),
+    "transaction.recurring_cost_not_found" to rule(R.string.rule_transaction_recurring_cost_not_found),
+    "transaction.recurring_income_not_found" to rule(R.string.rule_transaction_recurring_income_not_found),
     "transaction.opening_balance" to rule(R.string.rule_transaction_opening_balance),
     "transaction.coordinates" to rule(R.string.rule_transaction_coordinates),
     "transaction.share_transfer_only" to rule(R.string.rule_transaction_share_transfer_only),
