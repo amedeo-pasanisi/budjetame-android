@@ -100,6 +100,8 @@ import com.budjetame.android.ui.common.localized
 import com.budjetame.android.ui.common.resolve
 import com.budjetame.android.ui.imports.ImportScreen
 import com.budjetame.android.ui.imports.ImportViewModel
+import com.budjetame.android.ui.recurringcosts.RecurringCostsModal
+import com.budjetame.android.ui.recurringincomes.RecurringIncomesModal
 import com.budjetame.android.ui.theme.Slate400
 import com.budjetame.android.ui.theme.Slate500
 import com.budjetame.android.ui.theme.Slate600
@@ -394,8 +396,12 @@ fun TransactionsScreen(
             onSourceWalletChange = viewModel::onSourceWalletChange,
             onDestinationWalletChange = viewModel::onDestinationWalletChange,
             onCategoryChange = viewModel::onCategoryChange,
-            onRecurringCostChange = viewModel::onRecurringCostChange,
-            onRecurringIncomeChange = viewModel::onRecurringIncomeChange,
+            linkActions = RecurringLinkActions(
+                onPick = viewModel.links::onPick,
+                onRemove = viewModel.links::onRemove,
+                onAddRow = viewModel.links::onAddRow,
+                onAddDefinition = viewModel.links::onAddDefinition,
+            ),
             onDescriptionChange = viewModel::onDescriptionChange,
             onAddWallet = viewModel::onWalletAdd,
             onAddCategory = viewModel::onCategoryAdd,
@@ -456,6 +462,38 @@ fun TransactionsScreen(
             onDelete = {},
             onClose = viewModel::cancelCategoryCreate,
         )
+    }
+
+    // A link row's "New recurring cost…" / "New recurring income…" (web
+    // ADR-0013): the definition's own create form, stacked the same way.
+    when (val create = state.definitionCreate) {
+        is DefinitionCreateState.Cost -> RecurringCostsModal(
+            modal = create.modal,
+            onNameChange = viewModel.links::onCreateNameChange,
+            onAmountChange = viewModel.links::onCreateAmountChange,
+            onIntervalValueChange = viewModel.links::onCreateIntervalValueChange,
+            onIntervalUnitChange = viewModel.links::onCreateIntervalUnitChange,
+            onStartDateChange = viewModel.links::onCreateStartDateChange,
+            onToggleOccurrence = {}, // Create-only: no Occurrences section.
+            onSubmit = viewModel.links::submitCreate,
+            onFreeze = {}, // Create-only: the freeze section never renders.
+            onUnfreeze = {},
+            onClose = viewModel.links::cancelCreate,
+        )
+        is DefinitionCreateState.Income -> RecurringIncomesModal(
+            modal = create.modal,
+            onNameChange = viewModel.links::onCreateNameChange,
+            onAmountChange = viewModel.links::onCreateAmountChange,
+            onIntervalValueChange = viewModel.links::onCreateIntervalValueChange,
+            onIntervalUnitChange = viewModel.links::onCreateIntervalUnitChange,
+            onStartDateChange = viewModel.links::onCreateStartDateChange,
+            onToggleOccurrence = {},
+            onSubmit = viewModel.links::submitCreate,
+            onFreeze = {},
+            onUnfreeze = {},
+            onClose = viewModel.links::cancelCreate,
+        )
+        null -> Unit
     }
 }
 
@@ -569,6 +607,8 @@ private fun Ledger(
                                 onApprove = viewModel.bundles::approve,
                                 onDiscard = viewModel.bundles::discard,
                             ),
+                            recurringCosts = state.recurringCosts,
+                            recurringIncomes = state.recurringIncomes,
                         )
                     }
                 }
@@ -1311,6 +1351,12 @@ private fun TransactionRow(
                         modifier = Modifier.testTag("tx-mirror-${transaction.id}"),
                     )
                 }
+                // Every Recurring definition the Transaction pays, in the
+                // order of its links (web ADR-0041).
+                LinkedDefinitionsLine(
+                    names = linkedDefinitionNames(transaction, state.recurringCosts, state.recurringIncomes),
+                    modifier = Modifier.testTag("tx-links-${transaction.id}"),
+                )
                 // On either half, a correction of mine the other person has
                 // not Approved yet (issue #95, web #158).
                 mirrorChangePendingLine(transaction)?.let { line ->
@@ -1333,6 +1379,22 @@ private fun TransactionRow(
             )
         }
     }
+}
+
+/** A row's "Recurring: Internet, Gas" line (web ADR-0041): the [names] of
+ * the Recurring definitions a Transaction pays or a Draft Transaction
+ * lists, in order. Nothing when there is none. */
+@Composable
+internal fun LinkedDefinitionsLine(names: List<String>, modifier: Modifier = Modifier) {
+    if (names.isEmpty()) return
+    Text(
+        text = stringResource(R.string.transactions_row_links, names.joinToString(", ")),
+        fontSize = 12.sp,
+        color = Slate500,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 @Composable

@@ -259,7 +259,8 @@ class ServerMessagesTest {
 
     @Test
     fun `every rule code the web catalog says has an English and an Italian sentence`() {
-        // The codes of web v1.15.0 (backend app/services, frontend catalogs.ts `rule.*`).
+        // The codes of web v1.15.0 (backend app/services, frontend catalogs.ts `rule.*`),
+        // and the link rules of web #165 (ADR-0041).
         val codes = listOf(
             "draft.no_discard", "draft.fixed_by_mirror", "draft.is_change", "draft.not_a_change",
             "draft.bundle_incomplete", "draft.in_bundle", "draft.type_required", "draft.amount_required",
@@ -272,23 +273,95 @@ class ServerMessagesTest {
             "transaction.cost_link_expense_only", "transaction.income_link_income_only",
             "transaction.cost_link_destination", "transaction.income_link_source",
             "transaction.contact_to_contact_link", "transaction.frozen_recurring_cost",
-            "transaction.frozen_recurring_income", "transaction.occurrence_paid", "transaction.opening_balance",
+            "transaction.frozen_recurring_income", "transaction.occurrence_paid",
+            "transaction.link_occurrence_twice", "transaction.link_transfer_pair",
+            "transaction.link_not_on_transaction", "transaction.link_listed_twice",
+            "transaction.recurring_cost_not_found", "transaction.recurring_income_not_found",
+            "transaction.opening_balance",
             "transaction.coordinates", "transaction.share_transfer_only", "transaction.id_taken",
             "invitation.own", "invitation.already_linked", "contact_link.not_contact",
             "contact_link.wallet_frozen", "contact_link.wallet_linked",
         )
         for (code in codes) {
-            val text = ruleMessage(code, mapOf("sum" to "1.00", "amount" to "2.00"))
+            val text = ruleMessage(code, mapOf("sum" to "1.00", "amount" to "2.00", "name" to "Rent", "date" to "2026-12-01"))
             assertTrue("$code has no sentence", text is UiText.Res)
             text!!.english()
         }
         assertEquals(
-            "A frozen recurring income cannot be received by a new transaction.",
-            ruleMessage("transaction.frozen_recurring_income", emptyMap())?.english(),
+            "“Rent” is frozen: a frozen recurring income cannot be received by a new transaction.",
+            ruleMessage("transaction.frozen_recurring_income", mapOf("name" to "Rent"))?.english(),
         )
         assertEquals(null, ruleMessage("no.such_rule", emptyMap()))
         // A sentence missing one of its params is not said: the detail is.
         assertEquals(null, ruleMessage("shared_expense.shares_sum", mapOf("sum" to "1.00")))
+    }
+
+    @Test
+    fun `a refused link names its definition and the occurrence at stake`() {
+        // The web's `rule.*` sentences of ADR-0041, word for word.
+        val named = mapOf("name" to "Internet", "date" to "2026-12-01")
+        val sentences = mapOf(
+            "transaction.cost_link_expense_only" to "“Internet” is a recurring cost: only an expense can pay it.",
+            "transaction.income_link_income_only" to
+                "“Internet” is a recurring income: only an income can receive it.",
+            "transaction.cost_link_destination" to
+                "“Internet” is a recurring cost: a transfer pays it only when it goes to a Contact wallet.",
+            "transaction.income_link_source" to
+                "“Internet” is a recurring income: a transfer receives it only when it comes from a Contact wallet.",
+            "transaction.contact_to_contact_link" to
+                "A transfer between two Contact wallets never pays anything recurring.",
+            "transaction.frozen_recurring_cost" to
+                "“Internet” is frozen: a frozen recurring cost cannot be paid by a new transaction.",
+            "transaction.occurrence_paid" to
+                "The occurrence of 2026-12-01 of “Internet” was already paid by another transaction.",
+            "transaction.link_occurrence_twice" to
+                "A transaction cannot pay the same occurrence twice: “Internet”, 2026-12-01.",
+            "transaction.link_transfer_pair" to
+                "A transfer pays something recurring only between one of your wallets and a Contact wallet.",
+            "transaction.link_not_on_transaction" to
+                "One of these recurring links no longer belongs to this transaction. Close the form and open it again.",
+            "transaction.link_listed_twice" to
+                "The link to “Internet” is listed twice. Close the form and open it again.",
+            "transaction.recurring_cost_not_found" to
+                "One of these recurring costs no longer exists: remove its row and pick another.",
+            "transaction.recurring_income_not_found" to
+                "One of these recurring incomes no longer exists: remove its row and pick another.",
+        )
+        for ((code, sentence) in sentences) {
+            assertEquals(code, sentence, ruleMessage(code, named)?.english())
+        }
+    }
+
+    @Test
+    fun `every link rule is said under the link rows and no other rule is`() {
+        // The web's LINK_RULES (frontend/src/ruleErrors.ts), one by one.
+        val linkRules = setOf(
+            "transaction.recurring_cost_not_found", "transaction.recurring_income_not_found",
+            "transaction.frozen_recurring_cost", "transaction.frozen_recurring_income",
+            "transaction.cost_link_expense_only", "transaction.income_link_income_only",
+            "transaction.cost_link_destination", "transaction.income_link_source",
+            "transaction.contact_to_contact_link", "transaction.link_transfer_pair",
+            "transaction.link_not_on_transaction", "transaction.link_listed_twice",
+            "transaction.link_occurrence_twice", "transaction.occurrence_paid",
+        )
+        assertEquals(linkRules, LINK_RULES)
+        val named = mapOf("name" to "Rent", "date" to "2026-12-01")
+        for (code in linkRules) {
+            val refused = ApiException(422, "English detail", message = "x", code = code, params = named)
+            assertEquals(code, ruleMessage(code, named), refused.linkRuleMessage())
+        }
+        // The 403 of a definition that is gone names its rule too.
+        val gone = ApiException(403, "Wallet or Category not found", message = "x", code = "transaction.recurring_cost_not_found")
+        assertEquals(
+            "One of these recurring costs no longer exists: remove its row and pick another.",
+            gone.linkRuleMessage()?.english(),
+        )
+        // A sentence that cannot be filled is never the server's English.
+        val bare = ApiException(422, "English detail", message = "x", code = "transaction.occurrence_paid")
+        assertEquals("These recurring links could not be saved.", bare.linkRuleMessage()?.english())
+        // Any other refusal belongs to the banner.
+        assertEquals(null, ApiException(422, "Frozen", message = "x", code = "wallet.frozen").linkRuleMessage())
+        assertEquals(null, ApiException(422, "No code", message = "x").linkRuleMessage())
     }
 
     @Test
@@ -322,6 +395,9 @@ class ServerMessagesTest {
             "strings_field_errors.xml",
             "strings_undo.xml",
             "strings_assistant.xml",
+            // Ticket #100: the link rows and the ledger row's links line.
+            "strings_transaction_form.xml",
+            "strings_transactions.xml",
         )
         for (file in files) {
             val english = names(resFile("values", file), translatableOnly = true)

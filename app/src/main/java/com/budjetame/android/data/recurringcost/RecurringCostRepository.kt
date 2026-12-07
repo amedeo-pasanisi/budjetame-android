@@ -49,6 +49,13 @@ interface RecurringCostGateway {
     /** The per-Occurrence skip write (web ADR-0026): state the row's
      * skipped state — skip or un-skip — and answer the refreshed read. */
     suspend fun setOccurrenceSkipped(id: Int, occurrenceDate: String, skipped: Boolean): List<RecurringOccurrenceDto>
+
+    /** The dates of the Occurrences the next [count] new links to the
+     * definition would pay, oldest first (web ADR-0041, web issue #166):
+     * what the Transaction form names on its link rows. [freedLinkIds] are
+     * the saved links the edit in progress removes — the Save frees them
+     * before it resolves the new ones. */
+    suspend fun fetchNextUnpaidOccurrences(id: Int, count: Int, freedLinkIds: List<Int>): List<String>
 }
 
 /** The API-backed RecurringCostGateway (web issue #56). */
@@ -111,6 +118,9 @@ class ApiRecurringCostRepository(private val api: RecurringCostApi) : RecurringC
         skipped: Boolean,
     ): List<RecurringOccurrenceDto> =
         call { api.setOccurrenceSkipped(id, occurrenceDate, RecurringOccurrenceUpdateRequest(skipped)) }
+
+    override suspend fun fetchNextUnpaidOccurrences(id: Int, count: Int, freedLinkIds: List<Int>): List<String> =
+        call { api.nextUnpaidOccurrences(id, count, freedLinkIds) }
 
     private suspend fun <T> call(block: suspend () -> T): T = try {
         block()

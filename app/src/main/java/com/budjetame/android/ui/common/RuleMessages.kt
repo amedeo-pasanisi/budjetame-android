@@ -13,7 +13,8 @@ import com.budjetame.android.data.api.ApiException
  *
  * To say a new code: add its English to values/strings_rules.xml and its
  * Italian to values-it/strings_rules.xml, then register it in [RULES] with
- * the names of its params in the order of the resource's %1$s, %2$s, ….
+ * the names of its params in the order of the resource's %1$s, %2$s, … —
+ * as a [linkRule] when it refuses a Recurring link.
  * Every screen that reads a server error through [serverMessageOr],
  * [apiErrorMessage] or [ruleMessageOr] then says it.
  */
@@ -39,15 +40,31 @@ fun ApiException.ruleMessage(): UiText? {
     return ruleMessage(code, params) ?: detail?.let(::serverMessage)
 }
 
+/**
+ * What this failure says under the Transaction form's link rows, when it
+ * is one of [LINK_RULES]: the catalog sentence for its code — never the
+ * server's English `detail` — or, when a param its sentence needs is
+ * missing, the plain "could not be saved" line. Null for any other
+ * failure, which the form says in its banner.
+ */
+fun ApiException.linkRuleMessage(): UiText? {
+    val code = code?.takeIf { it in LINK_RULES } ?: return null
+    return ruleMessage(code, params) ?: UiText.of(R.string.transaction_form_links_refused)
+}
+
 /** This failure's rule sentence ([ApiException.ruleMessage]) when it named
  * one, else [fallback]: for refusals whose screen shows one fixed line
  * otherwise (a Draft's Discard). */
 fun Throwable.ruleMessageOr(fallback: UiText): UiText = (this as? ApiException)?.ruleMessage() ?: fallback
 
-/** A registered rule: its sentence and the param names it is filled with. */
-private class Rule(@StringRes val id: Int, val params: List<String>)
+/** A registered rule: its sentence, the param names it is filled with, and
+ * whether it is one a Recurring link is refused for ([LINK_RULES]). */
+private class Rule(@StringRes val id: Int, val params: List<String>, val refusesLink: Boolean = false)
 
 private fun rule(@StringRes id: Int, vararg params: String) = Rule(id, params.toList())
+
+/** A [rule] a Recurring link can be refused for: said under the link rows. */
+private fun linkRule(@StringRes id: Int, vararg params: String) = Rule(id, params.toList(), refusesLink = true)
 
 private val RULES: Map<String, Rule> = mapOf(
     // Drafts (services/draft_transactions.py, draft_bundles.py)
@@ -79,14 +96,22 @@ private val RULES: Map<String, Rule> = mapOf(
     "transaction.wallet_required" to rule(R.string.rule_transaction_wallet_required),
     "transaction.wallets_transfer_only" to rule(R.string.rule_transaction_wallets_transfer_only),
     "transaction.income_on_contact" to rule(R.string.rule_transaction_income_on_contact),
-    "transaction.cost_link_expense_only" to rule(R.string.rule_transaction_cost_link_expense_only),
-    "transaction.income_link_income_only" to rule(R.string.rule_transaction_income_link_income_only),
-    "transaction.cost_link_destination" to rule(R.string.rule_transaction_cost_link_destination),
-    "transaction.income_link_source" to rule(R.string.rule_transaction_income_link_source),
-    "transaction.contact_to_contact_link" to rule(R.string.rule_transaction_contact_to_contact_link),
-    "transaction.frozen_recurring_cost" to rule(R.string.rule_transaction_frozen_recurring_cost),
-    "transaction.frozen_recurring_income" to rule(R.string.rule_transaction_frozen_recurring_income),
-    "transaction.occurrence_paid" to rule(R.string.rule_transaction_occurrence_paid),
+    // Recurring links (web ADR-0041): a refusal names its definition, and
+    // the Occurrence where one is at stake.
+    "transaction.cost_link_expense_only" to linkRule(R.string.rule_transaction_cost_link_expense_only, "name"),
+    "transaction.income_link_income_only" to linkRule(R.string.rule_transaction_income_link_income_only, "name"),
+    "transaction.cost_link_destination" to linkRule(R.string.rule_transaction_cost_link_destination, "name"),
+    "transaction.income_link_source" to linkRule(R.string.rule_transaction_income_link_source, "name"),
+    "transaction.contact_to_contact_link" to linkRule(R.string.rule_transaction_contact_to_contact_link),
+    "transaction.frozen_recurring_cost" to linkRule(R.string.rule_transaction_frozen_recurring_cost, "name"),
+    "transaction.frozen_recurring_income" to linkRule(R.string.rule_transaction_frozen_recurring_income, "name"),
+    "transaction.occurrence_paid" to linkRule(R.string.rule_transaction_occurrence_paid, "date", "name"),
+    "transaction.link_occurrence_twice" to linkRule(R.string.rule_transaction_link_occurrence_twice, "name", "date"),
+    "transaction.link_transfer_pair" to linkRule(R.string.rule_transaction_link_transfer_pair),
+    "transaction.link_not_on_transaction" to linkRule(R.string.rule_transaction_link_not_on_transaction),
+    "transaction.link_listed_twice" to linkRule(R.string.rule_transaction_link_listed_twice, "name"),
+    "transaction.recurring_cost_not_found" to linkRule(R.string.rule_transaction_recurring_cost_not_found),
+    "transaction.recurring_income_not_found" to linkRule(R.string.rule_transaction_recurring_income_not_found),
     "transaction.opening_balance" to rule(R.string.rule_transaction_opening_balance),
     "transaction.coordinates" to rule(R.string.rule_transaction_coordinates),
     "transaction.share_transfer_only" to rule(R.string.rule_transaction_share_transfer_only),
@@ -98,3 +123,13 @@ private val RULES: Map<String, Rule> = mapOf(
     "contact_link.wallet_frozen" to rule(R.string.rule_contact_link_wallet_frozen),
     "contact_link.wallet_linked" to rule(R.string.rule_contact_link_wallet_linked),
 )
+
+/**
+ * The rules a Recurring link can be refused for (web ADR-0041), by code —
+ * the web's `LINK_RULES` (frontend/src/ruleErrors.ts): the Transaction form
+ * says them under its link rows rather than in the banner. Each is marked
+ * where it is registered ([linkRule] in [RULES]), so a code is never routed
+ * by the look of its name and a new link rule is one entry. Most carry the
+ * definition's `name`, and the Occurrence's `date` where one is at stake.
+ */
+val LINK_RULES: Set<String> = RULES.filterValues { it.refusesLink }.keys

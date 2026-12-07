@@ -44,6 +44,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -53,7 +57,9 @@ import com.budjetame.android.R
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.MirrorOwnLeg
 import com.budjetame.android.data.api.RecurringCostDto
+import com.budjetame.android.data.api.RecurringDefinition
 import com.budjetame.android.data.api.RecurringIncomeDto
+import com.budjetame.android.data.api.RecurringKind
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.transaction.LatLng
@@ -94,16 +100,13 @@ private val RED_600 = Color(0xFFDC2626)
  * `onAddWallet` reports which field's sentinel was picked (the created
  * Wallet is auto-selected into exactly that field), `onAddCategory` opens
  * the Category create form locked to this form's type — the selects
- * themselves never change value on a sentinel pick. An Expense also carries
- * the Recurring Cost link picker (web issue #57): `recurringCosts` is the
- * definitions list it offers, `onRecurringCostChange` applies the pick — a
- * pick pays the definition's oldest Unpaid Occurrence on save, None unlinks.
- * An Income carries the mirror picker (web issue #61): `recurringIncomes`
- * and `onRecurringIncomeChange`, the same contract on the income side.
- * A Transfer carries one of the two pickers only while its chosen pair
- * qualifies (web issue #99 / ADR-0027): money in from a Contact Wallet
- * offers Recurring Incomes, money out to a Contact Wallet offers Recurring
- * Costs — own↔own and Contact↔Contact transfers never carry either.
+ * themselves never change value on a sentinel pick. The Recurring links
+ * are repeatable rows (web ADR-0041, [RecurringLinksField]): an Expense's
+ * rows offer `recurringCosts`, an Income's `recurringIncomes`, each row
+ * paying one Occurrence on save. A Transfer carries the rows of one kind
+ * only while its chosen pair qualifies (ADR-0008): money in from a Contact
+ * Wallet offers Recurring Incomes, money out to a Contact Wallet offers
+ * Recurring Costs — own↔own and Contact↔Contact transfers carry none.
  */
 @Composable
 fun TransactionModal(
@@ -119,8 +122,7 @@ fun TransactionModal(
     onSourceWalletChange: (Int) -> Unit,
     onDestinationWalletChange: (Int) -> Unit,
     onCategoryChange: (Int?) -> Unit,
-    onRecurringCostChange: (Int?) -> Unit = {},
-    onRecurringIncomeChange: (Int?) -> Unit = {},
+    linkActions: RecurringLinkActions = RecurringLinkActions(),
     onDescriptionChange: (String) -> Unit,
     onAddWallet: (WalletFieldTarget) -> Unit = {},
     onAddCategory: () -> Unit = {},
@@ -180,8 +182,7 @@ fun TransactionModal(
                 onSourceWalletChange = onSourceWalletChange,
                 onDestinationWalletChange = onDestinationWalletChange,
                 onCategoryChange = onCategoryChange,
-                onRecurringCostChange = onRecurringCostChange,
-                onRecurringIncomeChange = onRecurringIncomeChange,
+                linkActions = linkActions,
                 onDescriptionChange = onDescriptionChange,
                 onAddWallet = onAddWallet,
                 onAddCategory = onAddCategory,
@@ -237,8 +238,7 @@ internal fun TransactionForm(
     onSourceWalletChange: (Int) -> Unit,
     onDestinationWalletChange: (Int) -> Unit,
     onCategoryChange: (Int?) -> Unit,
-    onRecurringCostChange: (Int?) -> Unit = {},
-    onRecurringIncomeChange: (Int?) -> Unit = {},
+    linkActions: RecurringLinkActions = RecurringLinkActions(),
     onDescriptionChange: (String) -> Unit,
     onAddWallet: (WalletFieldTarget) -> Unit = {},
     onAddCategory: () -> Unit = {},
@@ -255,20 +255,10 @@ internal fun TransactionForm(
     // replace the Expense's own below the amount and date.
     val sharedExpense = sharedExpenseView?.takeIf { modal.sharedExpense != null }
 
-    // The recurring-link pickers' qualification (web issue #99 / ADR-0027):
-    // a Transfer shows the Recurring Cost select only while the chosen pair
-    // is exactly one own Wallet and one Contact Wallet with the Contact as
-    // destination — money out to a tracked person, the mirror of a linked
-    // Expense — and the Recurring Income select only while the Contact
-    // Wallet is the source — money in from a tracked person, the mirror of
-    // a linked Income. Own↔own, Contact↔Contact, and a missing leg never
-    // qualify.
-    val sourceWallet = modal.sourceWalletId?.let { id -> wallets.find { it.id == id } }
-    val destinationWallet = modal.destinationWalletId?.let { id -> wallets.find { it.id == id } }
-    val transferQualifiesForCost =
-        modal.isTransfer && transferCostLinkQualifies(sourceWallet, destinationWallet)
-    val transferQualifiesForIncome =
-        modal.isTransfer && transferIncomeLinkQualifies(sourceWallet, destinationWallet)
+    // The kind of the links (ADR-0008, web ADR-0041): the field below
+    // renders the rows of that kind, and none for a Transfer that is not
+    // between one own Wallet and one Contact Wallet.
+    val linkKind = modal.linkKind(wallets)
 
     Column(
         modifier = Modifier
@@ -434,31 +424,29 @@ internal fun TransactionForm(
                 )
             }
 
-            if (modal.type == TransactionType.EXPENSE || transferQualifiesForCost) {
-                RecurringCostField(
-                    costs = recurringCosts,
-                    value = modal.recurringCostId,
-                    occurrenceDate = payingOccurrenceDate(
-                        storedLinkId = modal.editing?.recurring_cost_id,
-                        storedPin = modal.editing?.occurrence_date,
-                        pickedId = modal.recurringCostId,
-                        costs = recurringCosts,
-                    ),
-                    onChange = onRecurringCostChange,
+            if (linkKind != null) {
+                val definitions = linkDefinitions(linkKind, recurringCosts, recurringIncomes)
+                RecurringLinksField(
+                    kind = linkKind,
+                    definitions = definitions,
+                    rows = modal.linkRows,
+                    occurrenceDates = modal.payingOccurrenceDates(linkKind, definitions),
+                    error = modal.fieldErrors[TransactionFields.LINKS],
+                    actions = linkActions,
                     modifier = Modifier.padding(top = 12.dp),
                 )
-            } else if (modal.type == TransactionType.INCOME || transferQualifiesForIncome) {
-                RecurringIncomeField(
-                    incomes = recurringIncomes,
-                    value = modal.recurringIncomeId,
-                    occurrenceDate = payingIncomeOccurrenceDate(
-                        storedLinkId = modal.editing?.recurring_income_id,
-                        storedPin = modal.editing?.occurrence_date,
-                        pickedId = modal.recurringIncomeId,
-                        incomes = recurringIncomes,
-                    ),
-                    onChange = onRecurringIncomeChange,
-                    modifier = Modifier.padding(top = 12.dp),
+            }
+            // Said where the rows were, even when the Transfer now carries
+            // no link at all (web issue #166). Nothing is asked.
+            modal.linksRemovedNotice()?.let { notice ->
+                Text(
+                    text = notice.resolve(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AMBER_700,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("tx-links-removed"),
                 )
             }
 
@@ -714,106 +702,131 @@ internal fun CategoryField(
     )
 }
 
-/**
- * The Recurring Cost select an Expense carries (web issue #57) — and a
- * Transfer whose destination is a Contact Wallet (web issue #99 /
- * ADR-0027): money out to a tracked person pays a Recurring Cost like an
- * Expense does. Income never renders it, and a Transfer shows it only
- * while the chosen pair qualifies. Picking a
- * cost signs the Occurrence the helper names as paid on save: the stored
- * pin when the form is editing the very link already on the row (which must
- * never be reassigned by a mere date edit), else the selected definition's
- * oldest Unpaid Occurrence — the one a new link pays. The None option
- * unlinks (freeing the Occurrence on save). The field is hidden until there
- * is a definition to pick or a link to drop — an empty picker with nothing
- * but None would be noise.
- */
-@Composable
-private fun RecurringCostField(
-    costs: List<RecurringCostDto>,
-    value: Int?,
-    occurrenceDate: String?,
-    onChange: (Int?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (costs.isEmpty() && value == null) return
-    RecurringLinkField(
-        label = stringResource(R.string.transaction_form_recurring_cost),
-        definitions = costs.map { SelectOption<Int?>(it.id, it.name) },
-        value = value,
-        occurrenceDate = occurrenceDate,
-        onChange = onChange,
-        tag = "tx-recurring-cost",
-        modifier = modifier,
-    )
-}
+/** What the Recurring link rows report (web ADR-0041): a pick in a row
+ * (null = none), a row's removal, "add another", and a row's inline
+ * "New recurring cost…" / "New recurring income…" sentinel — rows are named
+ * by their key. */
+data class RecurringLinkActions(
+    val onPick: (key: Int, definitionId: Int?) -> Unit = { _, _ -> },
+    val onRemove: (key: Int) -> Unit = {},
+    val onAddRow: () -> Unit = {},
+    val onAddDefinition: (key: Int) -> Unit = {},
+)
 
 /**
- * The Recurring Income select an Income carries (web issue #61), the mirror
- * of the Recurring Cost select — and a Transfer whose source is a Contact
- * Wallet (web issue #99 / ADR-0027): money in from a tracked person
- * receives a Recurring Income like an Income does. Expense never renders
- * it, and a Transfer shows it only while the chosen pair qualifies.
- * Picking an income signs the Occurrence the
- * helper names as paid on save: the stored pin when the form is editing the
- * very link already on the row (which must never be reassigned by a mere
- * date edit), else the selected definition's oldest Unpaid Occurrence — the
- * one a new link pays. The None option unlinks (freeing the Occurrence on
- * save). The field is hidden until there is a definition to pick or a link
- * to drop — an empty picker with nothing but None would be noise.
+ * The Recurring links a Transaction carries, as repeatable rows (web
+ * ADR-0041, web issue #165): Recurring Costs for an Expense or a Transfer
+ * to a Contact Wallet, Recurring Incomes for an Income or a Transfer from
+ * one (ADR-0008). Each row is a select of the active definitions of that
+ * kind; the same definition may be picked in several rows, each paying one
+ * more Occurrence. "Add another" appends a row once every row is picked, ✕
+ * takes one away. A saved link's row is locked on its definition — frozen
+ * or not — and names the Occurrence it pays; a new row names the Occurrence
+ * the Save will pay ([occurrenceDates], web issue #166), the same definition
+ * in several rows its consecutive Unpaid ones. Every new row's select
+ * carries the inline-create sentinel (web ADR-0013): the new definition
+ * lands in the row it was asked from. A link the server refused is said
+ * under the rows (ADR-0009).
  */
 @Composable
-private fun RecurringIncomeField(
-    incomes: List<RecurringIncomeDto>,
-    value: Int?,
-    occurrenceDate: String?,
-    onChange: (Int?) -> Unit,
+private fun RecurringLinksField(
+    kind: RecurringKind,
+    definitions: List<RecurringDefinition>,
+    rows: List<LinkRow>,
+    /** The Occurrence date each row names, by row key; a row left out
+     * names none. */
+    occurrenceDates: Map<Int, String>,
+    error: UiText?,
+    actions: RecurringLinkActions,
     modifier: Modifier = Modifier,
 ) {
-    if (incomes.isEmpty() && value == null) return
-    RecurringLinkField(
-        label = stringResource(R.string.transaction_form_recurring_income),
-        definitions = incomes.map { SelectOption<Int?>(it.id, it.name) },
-        value = value,
-        occurrenceDate = occurrenceDate,
-        onChange = onChange,
-        tag = "tx-recurring-income",
-        modifier = modifier,
+    val cost = kind == RecurringKind.COST
+    val tag = if (cost) "tx-recurring-cost" else "tx-recurring-income"
+    // Resolved here: each menu is its own window (ADR-0010).
+    val fieldLabel = stringResource(
+        if (cost) R.string.transaction_form_recurring_cost else R.string.transaction_form_recurring_income,
     )
-}
-
-/** A Recurring link select — None first, then the definitions — and the
- * Occurrence a picked link pays, under it. */
-@Composable
-private fun RecurringLinkField(
-    label: String,
-    definitions: List<SelectOption<Int?>>,
-    value: Int?,
-    occurrenceDate: String?,
-    onChange: (Int?) -> Unit,
-    tag: String,
-    modifier: Modifier = Modifier,
-) {
-    // Resolved here: the menu is its own window (ADR-0010).
     val none = stringResource(R.string.transaction_form_none)
-    Column(modifier = modifier) {
-        SelectField(
-            label = label,
-            shown = definitions.find { it.value == value && value != null }?.label ?: none,
-            options = listOf(SelectOption<Int?>(null, none)) + definitions,
-            onSelect = onChange,
-            tag = tag,
-        )
-        if (value != null && occurrenceDate != null) {
+    val newDefinition = stringResource(
+        if (cost) R.string.transaction_form_new_recurring_cost else R.string.transaction_form_new_recurring_income,
+    )
+    val offered = linkOptions(definitions).map { SelectOption<Int?>(it.id, it.name) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEachIndexed { index, row ->
+            val label = if (index == 0) {
+                fieldLabel
+            } else {
+                stringResource(R.string.transaction_form_links_numbered, fieldLabel, index + 1)
+            }
+            val rowTag = if (index == 0) tag else "$tag-${index + 1}"
+            val name = definitions.find { it.id == row.definitionId }?.name
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SelectField(
+                        label = label,
+                        // A saved link keeps showing its definition, even
+                        // one the list no longer offers.
+                        shown = when {
+                            row.definitionId == null -> none
+                            else -> name ?: UNKNOWN_DEFINITION
+                        },
+                        options = if (row.saved) emptyList() else listOf(SelectOption<Int?>(null, none)) + offered,
+                        onSelect = { picked -> actions.onPick(row.key, picked) },
+                        enabled = !row.saved,
+                        action = SelectAction(newDefinition) { actions.onAddDefinition(row.key) }
+                            .takeIf { !row.saved },
+                        tag = rowTag,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (row.definitionId != null || rows.size > 1) {
+                        val remove = stringResource(R.string.transaction_form_links_remove_cd, label)
+                        TextButton(
+                            onClick = { actions.onRemove(row.key) },
+                            modifier = Modifier
+                                .padding(start = 4.dp)
+                                .semantics { contentDescription = remove }
+                                .testTag("$rowTag-remove"),
+                        ) {
+                            Text("✕", color = RED_600)
+                        }
+                    }
+                }
+                occurrenceDates[row.key]?.let { date ->
+                    Text(
+                        text = stringResource(R.string.transaction_form_pays_occurrence, date),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+        if (canAddLinkRow(rows)) {
+            TextButton(
+                onClick = actions.onAddRow,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.testTag("$tag-add"),
+            ) {
+                val addAnother = stringResource(
+                    if (cost) R.string.transaction_form_links_add_cost else R.string.transaction_form_links_add_income,
+                )
+                // The glyph is not language: it stays here (ADR-0010).
+                Text("＋ $addAnother")
+            }
+        }
+        if (error != null) {
             Text(
-                text = stringResource(R.string.transaction_form_pays_occurrence, occurrenceDate),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
+                text = error.resolve(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("tx-links-error"),
             )
         }
     }
 }
+
+/** What a saved row shows for a definition the list does not hold. */
+private const val UNKNOWN_DEFINITION = "—"
 
 @Composable
 internal fun BalancePreview(

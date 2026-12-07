@@ -3,11 +3,14 @@ package com.budjetame.android.data.transaction
 import com.budjetame.android.data.api.ApiClient
 import com.budjetame.android.data.api.ApiException
 import com.budjetame.android.data.api.DataVersion
+import com.budjetame.android.data.api.RecurringKind
+import com.budjetame.android.data.api.RecurringLinkDto
 import com.budjetame.android.data.api.TransactionApi
 import com.budjetame.android.data.api.TransactionDto
 import com.budjetame.android.data.api.TransactionType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -23,9 +26,11 @@ import org.junit.Test
  * The Transaction undo at the HTTP seam (web ADR-0031, ticket #58): the
  * held row travels to `POST /transactions/undo` field for field — exactly
  * the backend's TransactionUndoRequest keys, which forbids any other — and
- * a 4xx surfaces the server's `detail`. A linked Transaction's pin (its
- * Recurring Cost or Recurring Income and the Occurrence it paid) rides the
- * body so the server restores that same Occurrence (ticket #61); a
+ * a 4xx surfaces the server's `detail`, with the rule's code and params
+ * when it named one. A linked Transaction's `links` — every one, in order,
+ * each with its kind, definition and the Occurrence it paid (web ADR-0041,
+ * ticket #103) — ride the body so the server restores those same
+ * Occurrences (ticket #61); a
  * success bumps the data version — every screen, the Recurring ones
  * included, revalidates on it (ADR-0002) — and the pin-taken 422 bumps
  * nothing. A half of a mirrored pair sends back its `mirror_key`, so the
@@ -57,8 +62,7 @@ class TransactionUndoTest {
         date = "2026-08-03",
         wallet_id = 1,
         category_id = 4,
-        recurring_cost_id = 9,
-        occurrence_date = "2026-08-01",
+        links = listOf(RecurringLinkDto(31, RecurringKind.COST, 9, "2026-08-01")),
         description = "Gym",
         latitude = "45.4642",
         longitude = "9.19",
@@ -73,7 +77,7 @@ class TransactionUndoTest {
 
     private val rowJson = """
         {"id":42,"type":"expense","amount":"12.50","date":"2026-08-03","wallet_id":1,
-         "category_id":4,"recurring_cost_id":9,"occurrence_date":"2026-08-01",
+         "category_id":4,"links":[{"id":31,"kind":"cost","definition_id":9,"occurrence_date":"2026-08-01"}],
          "description":"Gym","latitude":"45.4642","longitude":"9.19",
          "place_name":"Palestra","place_id":"ChIJ123","warning":false,
          "created_at":"2026-08-19T08:00:00Z"}
@@ -97,8 +101,18 @@ class TransactionUndoTest {
                 "date" to JsonPrimitive("2026-08-03"),
                 "wallet_id" to JsonPrimitive(1),
                 "category_id" to JsonPrimitive(4),
-                "recurring_cost_id" to JsonPrimitive(9),
-                "occurrence_date" to JsonPrimitive("2026-08-01"),
+                "links" to JsonArray(
+                    listOf(
+                        JsonObject(
+                            mapOf(
+                                "id" to JsonPrimitive(31),
+                                "kind" to JsonPrimitive("cost"),
+                                "definition_id" to JsonPrimitive(9),
+                                "occurrence_date" to JsonPrimitive("2026-08-01"),
+                            ),
+                        ),
+                    ),
+                ),
                 "description" to JsonPrimitive("Gym"),
                 "latitude" to JsonPrimitive("45.4642"),
                 "longitude" to JsonPrimitive("9.19"),
@@ -149,8 +163,7 @@ class TransactionUndoTest {
             date = "2026-08-02",
             source_wallet_id = 3,
             destination_wallet_id = 1,
-            recurring_income_id = 5,
-            occurrence_date = "2026-08-01",
+            links = listOf(RecurringLinkDto(40, RecurringKind.INCOME, 5, "2026-08-01")),
             created_at = "2026-08-02T10:00:00Z",
         )
 
@@ -158,11 +171,14 @@ class TransactionUndoTest {
 
         val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
         assertEquals(
-            setOf("id", "type", "amount", "date", "source_wallet_id", "destination_wallet_id", "recurring_income_id", "occurrence_date"),
+            setOf("id", "type", "amount", "date", "source_wallet_id", "destination_wallet_id", "links"),
             body.keys,
         )
         assertEquals(JsonPrimitive("transfer"), body["type"])
-        assertEquals(JsonPrimitive(5), body["recurring_income_id"])
+        assertEquals(
+            """[{"id":40,"kind":"income","definition_id":5,"occurrence_date":"2026-08-01"}]""",
+            body["links"].toString(),
+        )
     }
 
     @Test
@@ -173,12 +189,46 @@ class TransactionUndoTest {
 
         val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
         assertEquals(
-            setOf("id", "type", "amount", "date", "wallet_id", "recurring_income_id", "occurrence_date"),
+            setOf("id", "type", "amount", "date", "wallet_id", "links"),
             body.keys,
         )
         assertEquals(JsonPrimitive("income"), body["type"])
-        assertEquals(JsonPrimitive(5), body["recurring_income_id"])
-        assertEquals(JsonPrimitive("2026-08-01"), body["occurrence_date"])
+        assertEquals(
+            """[{"id":41,"kind":"income","definition_id":5,"occurrence_date":"2026-08-01"}]""",
+            body["links"].toString(),
+        )
+    }
+
+    @Test
+    fun `an undo carries every link in order, the same definition twice included`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
+        val paid = linkedRow.copy(
+            links = listOf(
+                RecurringLinkDto(31, RecurringKind.COST, 4, "2026-07-01"),
+                RecurringLinkDto(32, RecurringKind.COST, 9, "2026-07-15"),
+                RecurringLinkDto(33, RecurringKind.COST, 4, "2026-08-01"),
+            ),
+        )
+
+        repository.undoTransaction(paid)
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(
+            """[{"id":31,"kind":"cost","definition_id":4,"occurrence_date":"2026-07-01"},""" +
+                """{"id":32,"kind":"cost","definition_id":9,"occurrence_date":"2026-07-15"},""" +
+                """{"id":33,"kind":"cost","definition_id":4,"occurrence_date":"2026-08-01"}]""",
+            body["links"].toString(),
+        )
+    }
+
+    @Test
+    fun `an unlinked row's undo carries no links key`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(201).setBody(rowJson))
+
+        repository.undoTransaction(linkedIncome.copy(links = emptyList()))
+
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(setOf("id", "type", "amount", "date", "wallet_id"), body.keys)
     }
 
     @Test
@@ -202,7 +252,12 @@ class TransactionUndoTest {
     }
 
     private suspend fun assertPinTaken(row: TransactionDto) {
-        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"detail":"$PIN_TAKEN"}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(422).setBody(
+                """{"detail":"$PIN_TAKEN","code":"transaction.occurrence_paid",""" +
+                    """"params":{"name":"Gym","date":"2026-08-01"}}""",
+            ),
+        )
         val before = DataVersion.current()
 
         try {
@@ -211,6 +266,8 @@ class TransactionUndoTest {
         } catch (error: ApiException) {
             assertEquals(422, error.status)
             assertEquals(PIN_TAKEN, error.detail)
+            assertEquals("transaction.occurrence_paid", error.code)
+            assertEquals(mapOf("name" to "Gym", "date" to "2026-08-01"), error.params)
         }
         assertEquals(before, DataVersion.current())
     }
@@ -221,13 +278,13 @@ class TransactionUndoTest {
         amount = "1500.00",
         date = "2026-08-02",
         wallet_id = 1,
-        recurring_income_id = 5,
-        occurrence_date = "2026-08-01",
+        links = listOf(RecurringLinkDto(41, RecurringKind.INCOME, 5, "2026-08-01")),
         created_at = "2026-08-02T10:00:00Z",
     )
 
     private companion object {
-        /** The backend's exact pin-taken detail (services/transactions.py). */
-        const val PIN_TAKEN = "This Occurrence was already paid by another Transaction"
+        /** The backend's pin-taken detail (services/transactions.py,
+         * `_check_pin_free`); the phone says the rule by its code. */
+        const val PIN_TAKEN = "The Occurrence of 2026-08-01 of the recurring cost 'Gym' was already paid by another Transaction"
     }
 }

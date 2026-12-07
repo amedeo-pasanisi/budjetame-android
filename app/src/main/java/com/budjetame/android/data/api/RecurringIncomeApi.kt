@@ -35,7 +35,7 @@ import retrofit2.http.Path
  */
 @Serializable
 data class RecurringIncomeDto(
-    val id: Int,
+    override val id: Int,
     override val name: String,
     val amount: String,
     val interval_value: Int,
@@ -44,7 +44,7 @@ data class RecurringIncomeDto(
     val next_due_date: String?,
     override val next_unpaid_occurrence_date: String?,
     val backlog_count: Int = 0,
-    val frozen: Boolean = false,
+    override val frozen: Boolean = false,
     /** The day the definition was frozen (web ADR-0028); null while
      * active. Carried so a delete's Undo restores it unchanged. */
     val freeze_date: String? = null,
@@ -160,4 +160,20 @@ interface RecurringIncomeApi {
         @Path("occurrenceDate") occurrenceDate: String,
         @Body body: RecurringOccurrenceUpdateRequest,
     ): List<RecurringOccurrenceDto>
+
+    /** The dates of the Occurrences the next [count] new links to the
+     * definition would pay, in order (web ADR-0041, web issue #166): what
+     * the Transaction form names on its link rows before the Save, the
+     * same definition picked in several rows included. `freed_link_id`
+     * (repeated) names the saved links the edit in progress removes: a
+     * write frees them before it resolves its new links, so their
+     * Occurrences are payable again. Skipped Occurrences are stepped over;
+     * a frozen definition answers nothing. A read: the Save resolves
+     * again, at its own time. Foreign ids answer 403. */
+    @GET("recurring-incomes/{id}/next-unpaid-occurrences")
+    suspend fun nextUnpaidOccurrences(
+        @Path("id") id: Int,
+        @Query("count") count: Int,
+        @Query("freed_link_id") freedLinkIds: List<Int>,
+    ): List<String>
 }

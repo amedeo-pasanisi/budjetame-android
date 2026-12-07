@@ -26,6 +26,16 @@
     <string name="transaction_form_recurring_cost">Uscita ricorrente</string>
     <string name="transaction_form_recurring_income">Entrata ricorrente</string>
     <string name="transaction_form_pays_occurrence">Paga l\'occorrenza del %1$s.</string>
+    <string name="transaction_form_new_recurring_cost">Nuova uscita ricorrente…</string>
+    <string name="transaction_form_new_recurring_income">Nuova entrata ricorrente…</string>
+    <string name="transaction_form_links_add_cost">Aggiungi un\'altra uscita ricorrente</string>
+    <string name="transaction_form_links_add_income">Aggiungi un\'altra entrata ricorrente</string>
+    <string name="transaction_form_links_remove_cd">Rimuovi %1$s</string>
+    <string name="transaction_form_links_refused">Non è stato possibile salvare questi collegamenti ricorrenti.</string>
+    <plurals name="transaction_form_links_removed_by_kind">
+        <item quantity="one">%1$d collegamento ricorrente è stato rimosso: il tipo o i portafogli hanno cambiato ciò che questa transazione può pagare.</item>
+        <item quantity="other">%1$d collegamenti ricorrenti sono stati rimossi: il tipo o i portafogli hanno cambiato ciò che questa transazione può pagare.</item>
+    </plurals>
     <string name="transaction_form_negative_cash_warning">Questo renderà negativo il tuo portafoglio Contanti.</string>
     <string name="transaction_form_description">Descrizione</string>
     <string name="transaction_form_description_placeholder">Nota opzionale</string>

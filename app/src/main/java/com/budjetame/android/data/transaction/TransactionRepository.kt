@@ -1,5 +1,6 @@
 package com.budjetame.android.data.transaction
 
+import com.budjetame.android.data.api.RecurringLinkWrite
 import com.budjetame.android.data.api.SharedExpenseCreateRequest
 import com.budjetame.android.data.api.SharedExpenseResultDto
 import com.budjetame.android.data.api.TRANSACTION_PAGE_LIMIT
@@ -7,15 +8,11 @@ import com.budjetame.android.data.api.TransactionApi
 import com.budjetame.android.data.api.TransactionCreateRequest
 import com.budjetame.android.data.api.TransactionDeleteResultDto
 import com.budjetame.android.data.api.TransactionDto
-import com.budjetame.android.data.api.TransactionExpenseIncomeUpdateRequest
-import com.budjetame.android.data.api.TransactionExpenseLinkUpdateRequest
-import com.budjetame.android.data.api.TransactionIncomeLinkUpdateRequest
 import com.budjetame.android.data.api.TransactionPageDto
-import com.budjetame.android.data.api.TransactionTransferCostLinkUpdateRequest
-import com.budjetame.android.data.api.TransactionTransferIncomeLinkUpdateRequest
 import com.budjetame.android.data.api.TransactionTransferUpdateRequest
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.TransactionUndoRequest
+import com.budjetame.android.data.api.TransactionUpdateRequest
 import com.budjetame.android.data.api.toApiException
 import com.budjetame.android.data.api.wireName
 import retrofit2.HttpException
@@ -37,10 +34,11 @@ sealed interface CategoryFilter {
  * The ledger's filter set (web issues #17/#33/#54/#86): the same names the
  * backend accepts, so the listing and the export (M3) share them. Absent
  * values mean "all". The Recurring definition filter (web issue #86)
- * narrows to the Transactions linked to exactly one definition:
- * `recurringCostId` to a Recurring Cost, `recurringIncomeId` to a
- * Recurring Income. At most one of the two is ever set — the filter bar's
- * Recurring select is a single pick, and a Transaction is one type — but
+ * narrows to the Transactions that pay one definition:
+ * `recurringCostId` a Recurring Cost, `recurringIncomeId` a Recurring
+ * Income — a Transaction with several links is listed under each
+ * definition it pays (web ADR-0041). At most one of the two is ever set —
+ * the filter bar's Recurring select is a single pick — but
  * each is its own key so a cost and an income that share an id can never
  * be confused. Web issue #136 adds the Transaction type and Uncategorized.
  */
@@ -172,19 +170,14 @@ internal fun sharedExpenseRequestOf(draft: SharedExpenseDraft) = SharedExpenseCr
  * one of EXPENSE, INCOME, or TRANSFER (an Opening Balance is never created
  * or edited here). Expense/Income fill `walletId` (plus an optional
  * `categoryId`); a Transfer fills `sourceWalletId` and `destinationWalletId`.
- * `recurringCostId` is the optional Recurring Cost link (web issue #57,
- * ADR-0027) — an Expense's, or a Transfer-to-a-Contact-Wallet's;
- * `recurringIncomeId` is the optional Recurring Income link (web issue
- * #61, ADR-0027), the mirror — an Income's, or a Transfer-from-a-Contact-
- * Wallet's. On create a picked link travels whenever set. On edit the link
- * key travels only when the form changed it
- * (`recurringCostTouched`/`recurringIncomeTouched`, the flag of the
- * type's own link), mirroring the web form: a PATCH field present
- * applies even when null (unlinking, freeing the Occurrence); absent leaves
- * the stored pin untouched — a mere amount or date edit never reassigns the
- * Occurrence a link pays. A Transfer's link rides only a qualifying pair
- * (the draft the ViewModel builds already gates it); the repository's own
- * branches never mix the two keys.
+ * `links` is the complete ordered list of Recurring links the Transaction
+ * should end with (web ADR-0041), of the one kind its type — and, for a
+ * Transfer, its direction — carries (ADR-0008). On create every entry is a
+ * [RecurringLinkInput.New] and null is no links. On edit null leaves the
+ * stored links and their pins untouched — a mere amount or date edit never
+ * sends them — and a list, empty included, replaces them: a
+ * [RecurringLinkInput.Kept] keeps its pin, a [RecurringLinkInput.New] is
+ * resolved by the server, a stored link left out is removed.
  * `location` is the optional Geographic Location's coordinates (ticket
  * #29); `place` is its optional Place reference (ADR-0005 parity). The
  * location keys are always sent on the wire — values or explicit nulls
@@ -200,10 +193,7 @@ data class TransactionDraft(
     val sourceWalletId: Int? = null,
     val destinationWalletId: Int? = null,
     val categoryId: Int? = null,
-    val recurringCostId: Int? = null,
-    val recurringCostTouched: Boolean = false,
-    val recurringIncomeId: Int? = null,
-    val recurringIncomeTouched: Boolean = false,
+    val links: List<RecurringLinkInput>? = null,
     val description: String? = null,
     /** The Geographic Location's coordinates (ticket #29), null = none. */
     val location: LatLng? = null,
@@ -212,6 +202,25 @@ data class TransactionDraft(
      * coordinates. */
     val place: Place? = null,
 )
+
+/**
+ * One entry of the list of Recurring links a write asks for (web ADR-0041):
+ * a link the Transaction already has, kept with the Occurrence it pays, or
+ * a new link to a definition, which pays its oldest Unpaid, un-Skipped
+ * Occurrence. The kind is never named: the Transaction's own picks it.
+ */
+sealed interface RecurringLinkInput {
+    data class Kept(val linkId: Int) : RecurringLinkInput
+    data class New(val definitionId: Int) : RecurringLinkInput
+}
+
+/** The wire entries of a list of links, in order. */
+private fun linkEntries(links: List<RecurringLinkInput>): List<RecurringLinkWrite> = links.map { link ->
+    when (link) {
+        is RecurringLinkInput.Kept -> RecurringLinkWrite(link_id = link.linkId)
+        is RecurringLinkInput.New -> RecurringLinkWrite(definition_id = link.definitionId)
+    }
+}
 
 /** The API-backed TransactionGateway (web issues #17/#30, #20's write path). */
 class ApiTransactionRepository(private val api: TransactionApi) : TransactionGateway {
@@ -249,112 +258,39 @@ class ApiTransactionRepository(private val api: TransactionApi) : TransactionGat
         // coordinates: a coordinates-only pick (free-map tap, GPS) or a
         // Remove clears it with them.
         val wire = locationFields(draft)
+        // The links ride only when the draft names them (web ADR-0041):
+        // absent, the stored links and their pins stay as they are.
+        val links = draft.links?.let(::linkEntries)
         return call {
-            when {
-                // A Transfer whose matching-direction link the form changed
-                // (web issue #99 / ADR-0027) carries the touched key — null
-                // unlinking, a value (re)linking; never the untouched-kind
-                // key, exactly like the Expense/Income link shapes. The pair
-                // is immutable on edit, so at most one key can ever be
-                // touched.
-                draft.type == TransactionType.TRANSFER && draft.recurringCostTouched -> {
-                    api.updateTransferCostLink(
-                        id,
-                        TransactionTransferCostLinkUpdateRequest(
-                            amount = draft.amount,
-                            date = draft.date,
-                            description = draft.description,
-                            recurring_cost_id = draft.recurringCostId,
-                            latitude = wire.latitude,
-                            longitude = wire.longitude,
-                            place_name = wire.place_name,
-                            place_id = wire.place_id,
-                        ),
-                    )
-                }
-                draft.type == TransactionType.TRANSFER && draft.recurringIncomeTouched -> {
-                    api.updateTransferIncomeLink(
-                        id,
-                        TransactionTransferIncomeLinkUpdateRequest(
-                            amount = draft.amount,
-                            date = draft.date,
-                            description = draft.description,
-                            recurring_income_id = draft.recurringIncomeId,
-                            latitude = wire.latitude,
-                            longitude = wire.longitude,
-                            place_name = wire.place_name,
-                            place_id = wire.place_id,
-                        ),
-                    )
-                }
-                draft.type == TransactionType.TRANSFER -> {
-                    api.updateTransfer(
-                        id,
-                        TransactionTransferUpdateRequest(
-                            amount = draft.amount,
-                            date = draft.date,
-                            description = draft.description,
-                            latitude = wire.latitude,
-                            longitude = wire.longitude,
-                            place_name = wire.place_name,
-                            place_id = wire.place_id,
-                        ),
-                    )
-                }
-                // An Expense whose Recurring Cost link the form changed
-                // carries the key — null unlinking, a value (re)linking.
-                draft.type == TransactionType.EXPENSE && draft.recurringCostTouched -> {
-                    api.updateExpenseLink(
-                        id,
-                        TransactionExpenseLinkUpdateRequest(
-                            amount = draft.amount,
-                            date = draft.date,
-                            category_id = draft.categoryId,
-                            description = draft.description,
-                            recurring_cost_id = draft.recurringCostId,
-                            latitude = wire.latitude,
-                            longitude = wire.longitude,
-                            place_name = wire.place_name,
-                            place_id = wire.place_id,
-                        ),
-                    )
-                }
-                // An Income whose Recurring Income link the form changed
-                // carries the income key — null unlinking, a value
-                // (re)linking; never the cost key (the backend rejects it).
-                draft.type == TransactionType.INCOME && draft.recurringIncomeTouched -> {
-                    api.updateIncomeLink(
-                        id,
-                        TransactionIncomeLinkUpdateRequest(
-                            amount = draft.amount,
-                            date = draft.date,
-                            category_id = draft.categoryId,
-                            description = draft.description,
-                            recurring_income_id = draft.recurringIncomeId,
-                            latitude = wire.latitude,
-                            longitude = wire.longitude,
-                            place_name = wire.place_name,
-                            place_id = wire.place_id,
-                        ),
-                    )
-                }
-                // Transfer, and Expense/Income with their link untouched: no
-                // recurring link key on the wire.
-                else -> {
-                    api.updateExpenseIncome(
-                        id,
-                        TransactionExpenseIncomeUpdateRequest(
-                            amount = draft.amount,
-                            date = draft.date,
-                            category_id = draft.categoryId,
-                            description = draft.description,
-                            latitude = wire.latitude,
-                            longitude = wire.longitude,
-                            place_name = wire.place_name,
-                            place_id = wire.place_id,
-                        ),
-                    )
-                }
+            if (draft.type == TransactionType.TRANSFER) {
+                api.updateTransfer(
+                    id,
+                    TransactionTransferUpdateRequest(
+                        amount = draft.amount,
+                        date = draft.date,
+                        description = draft.description,
+                        links = links,
+                        latitude = wire.latitude,
+                        longitude = wire.longitude,
+                        place_name = wire.place_name,
+                        place_id = wire.place_id,
+                    ),
+                )
+            } else {
+                api.update(
+                    id,
+                    TransactionUpdateRequest(
+                        amount = draft.amount,
+                        date = draft.date,
+                        category_id = draft.categoryId,
+                        description = draft.description,
+                        links = links,
+                        latitude = wire.latitude,
+                        longitude = wire.longitude,
+                        place_name = wire.place_name,
+                        place_id = wire.place_id,
+                    ),
+                )
             }
         }
     }
@@ -411,9 +347,9 @@ internal fun undoRequestOf(row: TransactionDto): TransactionUndoRequest = Transa
     source_wallet_id = row.source_wallet_id,
     destination_wallet_id = row.destination_wallet_id,
     category_id = row.category_id,
-    recurring_cost_id = row.recurring_cost_id,
-    recurring_income_id = row.recurring_income_id,
-    occurrence_date = row.occurrence_date,
+    // Every link goes back as the row carried it, pin included (web
+    // ADR-0041): the server restores them all or refuses the undo whole.
+    links = row.links,
     description = row.description,
     latitude = row.latitude,
     longitude = row.longitude,
@@ -439,8 +375,7 @@ internal fun createRequestOf(draft: TransactionDraft): TransactionCreateRequest 
         source_wallet_id = draft.sourceWalletId,
         destination_wallet_id = draft.destinationWalletId,
         category_id = draft.categoryId,
-        recurring_cost_id = draft.recurringCostId,
-        recurring_income_id = draft.recurringIncomeId,
+        links = linkEntries(draft.links.orEmpty()),
         description = draft.description,
         latitude = location.latitude,
         longitude = location.longitude,
