@@ -24,6 +24,8 @@ import com.budjetame.android.data.api.CategoryType
 import com.budjetame.android.data.api.IntervalUnit
 import com.budjetame.android.data.api.RecurringCostDto
 import com.budjetame.android.data.api.RecurringIncomeDto
+import com.budjetame.android.data.api.RecurringKind
+import com.budjetame.android.data.api.RecurringLinkDto
 import com.budjetame.android.data.api.TransactionDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
@@ -96,8 +98,7 @@ class TransactionFormTest {
         recurringIncomes: List<RecurringIncomeDto> = emptyList(),
         onAddWallet: (WalletFieldTarget) -> Unit = {},
         onAddCategory: () -> Unit = {},
-        onRecurringCostChange: (Int?) -> Unit = {},
-        onRecurringIncomeChange: (Int?) -> Unit = {},
+        onLinkPick: (Int?) -> Unit = {},
     ) {
         composeRule.setContent {
             var modal by remember { mutableStateOf(initial) }
@@ -114,14 +115,16 @@ class TransactionFormTest {
                 onSourceWalletChange = { modal = modal.copy(sourceWalletId = it) },
                 onDestinationWalletChange = { modal = modal.copy(destinationWalletId = it) },
                 onCategoryChange = { modal = modal.copy(categoryId = it) },
-                onRecurringCostChange = { id ->
-                    modal = modal.copy(recurringCostId = id)
-                    onRecurringCostChange(id)
-                },
-                onRecurringIncomeChange = { id ->
-                    modal = modal.copy(recurringIncomeId = id)
-                    onRecurringIncomeChange(id)
-                },
+                // The link rows' own rules (RecurringLinkRows.kt), as the
+                // ViewModel applies them.
+                linkActions = RecurringLinkActions(
+                    onPick = { key, id ->
+                        modal = modal.copy(linkRows = pickLink(modal.linkRows, key, id))
+                        onLinkPick(id)
+                    },
+                    onRemove = { key -> modal = modal.copy(linkRows = removeLinkRow(modal.linkRows, key)) },
+                    onAddRow = { modal = modal.copy(linkRows = addLinkRow(modal.linkRows)) },
+                ),
                 onDescriptionChange = { modal = modal.copy(description = it) },
                 onAddWallet = onAddWallet,
                 onAddCategory = onAddCategory,
@@ -439,7 +442,7 @@ class TransactionFormTest {
             wallets = listOf(cash),
             categories = emptyList(),
             recurringCosts = listOf(rent),
-            onRecurringCostChange = { picked.add(it) },
+            onLinkPick = { picked.add(it) },
         )
 
         // The None option unlinks; each definition pays its oldest Unpaid
@@ -456,6 +459,81 @@ class TransactionFormTest {
         composeRule.onNodeWithTag("tx-recurring-cost").performClick()
         composeRule.onNodeWithText("None").performClick()
         assertEquals(listOf(1, null), picked)
+    }
+
+    @Test
+    fun link_rows_are_added_one_at_a_time_and_removed_alone() {
+        val gym = rent.copy(id = 2, name = "Gym", next_unpaid_occurrence_date = "2026-07-15")
+        val frozen = rent.copy(id = 3, name = "Old lease", frozen = true)
+        setForm(
+            TransactionsViewModel.ModalState(
+                type = TransactionType.EXPENSE,
+                amount = "800.00",
+                date = "2026-08-01",
+                walletId = 1,
+            ),
+            wallets = listOf(cash),
+            categories = emptyList(),
+            recurringCosts = listOf(rent, gym, frozen),
+        )
+
+        // At rest: one empty row, nothing to remove, nothing to add yet.
+        composeRule.onNodeWithTag("tx-recurring-cost-add").assertDoesNotExist()
+        composeRule.onNodeWithTag("tx-recurring-cost-remove").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("tx-recurring-cost").performClick()
+        // A frozen definition is never offered to a new row.
+        composeRule.onNodeWithText("Old lease").assertDoesNotExist()
+        composeRule.onNodeWithText("Rent").performClick()
+
+        composeRule.onNodeWithTag("tx-recurring-cost-add").performClick()
+        composeRule.onNodeWithTag("tx-recurring-cost-2").performClick()
+        // The same definition can be picked again in another row.
+        composeRule.onNodeWithText("Rent").assertIsDisplayed()
+        composeRule.onNodeWithText("Gym").performClick()
+        composeRule.onNodeWithText("Pays the occurrence of 2026-07-15.").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tx-recurring-cost-remove").performClick()
+        composeRule.onNodeWithTag("tx-recurring-cost-2").assertDoesNotExist()
+        composeRule.onNodeWithText("Pays the occurrence of 2026-07-15.").assertIsDisplayed()
+    }
+
+    @Test
+    fun a_saved_link_to_a_frozen_definition_keeps_its_locked_row_and_a_refusal_shows_under_the_rows() {
+        val frozen = rent.copy(frozen = true)
+        val linked = TransactionDto(
+            id = 9,
+            type = TransactionType.EXPENSE,
+            amount = "800.00",
+            date = "2026-08-01",
+            wallet_id = 1,
+            links = listOf(RecurringLinkDto(31, RecurringKind.COST, 1, "2026-06-01")),
+            created_at = "2026-08-01T10:00:00Z",
+        )
+        setForm(
+            TransactionsViewModel.ModalState(
+                mode = TransactionFormMode.Edit(linked),
+                type = TransactionType.EXPENSE,
+                amount = "800.00",
+                date = "2026-08-01",
+                walletId = 1,
+                linkRows = savedLinkRows(linked),
+                fieldErrors = mapOf(
+                    TransactionFields.LINKS to UiText.of(R.string.transaction_form_links_refused),
+                ),
+            ),
+            wallets = listOf(cash),
+            categories = emptyList(),
+            recurringCosts = listOf(frozen),
+        )
+
+        // The row names its definition and the Occurrence it pays.
+        composeRule.onNodeWithText("Rent").assertIsDisplayed()
+        composeRule.onNodeWithText("Pays the occurrence of 2026-06-01.").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx-recurring-cost-remove").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx-recurring-cost-add").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx-links-error").assertIsDisplayed()
+        composeRule.onNodeWithText("These recurring links could not be saved.").assertIsDisplayed()
     }
 
     @Test
@@ -504,7 +582,7 @@ class TransactionFormTest {
             wallets = listOf(cash),
             categories = emptyList(),
             recurringIncomes = listOf(salary),
-            onRecurringIncomeChange = { picked.add(it) },
+            onLinkPick = { picked.add(it) },
         )
 
         // The None option unlinks; each definition pays its oldest Unpaid
@@ -571,7 +649,7 @@ class TransactionFormTest {
             categories = emptyList(),
             recurringCosts = listOf(rent),
             recurringIncomes = listOf(salary),
-            onRecurringIncomeChange = { picked.add(it) },
+            onLinkPick = { picked.add(it) },
         )
 
         // Money in from a Contact Wallet receives a Recurring Income
@@ -605,7 +683,7 @@ class TransactionFormTest {
             categories = emptyList(),
             recurringCosts = listOf(rent),
             recurringIncomes = listOf(salary),
-            onRecurringCostChange = { picked.add(it) },
+            onLinkPick = { picked.add(it) },
         )
 
         // Money out to a Contact Wallet pays a Recurring Cost (ADR-0027);

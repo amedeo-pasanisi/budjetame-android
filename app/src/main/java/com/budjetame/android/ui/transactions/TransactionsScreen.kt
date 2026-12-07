@@ -85,6 +85,8 @@ import com.budjetame.android.data.drafttransaction.DraftTransactionGateway
 import com.budjetame.android.data.imports.ImportGateway
 import com.budjetame.android.data.location.DeviceLocation
 import com.budjetame.android.data.recurringcost.RecurringCostGateway
+import com.budjetame.android.ui.recurringcosts.RecurringCostsModal
+import com.budjetame.android.ui.recurringincomes.RecurringIncomesModal
 import com.budjetame.android.data.recurringincome.RecurringIncomeGateway
 import com.budjetame.android.data.transaction.ExportFile
 import com.budjetame.android.data.transaction.TransactionGateway
@@ -394,8 +396,12 @@ fun TransactionsScreen(
             onSourceWalletChange = viewModel::onSourceWalletChange,
             onDestinationWalletChange = viewModel::onDestinationWalletChange,
             onCategoryChange = viewModel::onCategoryChange,
-            onRecurringCostChange = viewModel::onRecurringCostChange,
-            onRecurringIncomeChange = viewModel::onRecurringIncomeChange,
+            linkActions = RecurringLinkActions(
+                onPick = viewModel.links::onPick,
+                onRemove = viewModel.links::onRemove,
+                onAddRow = viewModel.links::onAddRow,
+                onAddDefinition = viewModel.links::onAddDefinition,
+            ),
             onDescriptionChange = viewModel::onDescriptionChange,
             onAddWallet = viewModel::onWalletAdd,
             onAddCategory = viewModel::onCategoryAdd,
@@ -456,6 +462,38 @@ fun TransactionsScreen(
             onDelete = {},
             onClose = viewModel::cancelCategoryCreate,
         )
+    }
+
+    // A link row's "New recurring cost…" / "New recurring income…" (web
+    // ADR-0013): the definition's own create form, stacked the same way.
+    when (val create = state.definitionCreate) {
+        is DefinitionCreateState.Cost -> RecurringCostsModal(
+            modal = create.modal,
+            onNameChange = viewModel.links::onCreateNameChange,
+            onAmountChange = viewModel.links::onCreateAmountChange,
+            onIntervalValueChange = viewModel.links::onCreateIntervalValueChange,
+            onIntervalUnitChange = viewModel.links::onCreateIntervalUnitChange,
+            onStartDateChange = viewModel.links::onCreateStartDateChange,
+            onToggleOccurrence = {}, // Create-only: no Occurrences section.
+            onSubmit = viewModel.links::submitCreate,
+            onFreeze = {}, // Create-only: the freeze section never renders.
+            onUnfreeze = {},
+            onClose = viewModel.links::cancelCreate,
+        )
+        is DefinitionCreateState.Income -> RecurringIncomesModal(
+            modal = create.modal,
+            onNameChange = viewModel.links::onCreateNameChange,
+            onAmountChange = viewModel.links::onCreateAmountChange,
+            onIntervalValueChange = viewModel.links::onCreateIntervalValueChange,
+            onIntervalUnitChange = viewModel.links::onCreateIntervalUnitChange,
+            onStartDateChange = viewModel.links::onCreateStartDateChange,
+            onToggleOccurrence = {},
+            onSubmit = viewModel.links::submitCreate,
+            onFreeze = {},
+            onUnfreeze = {},
+            onClose = viewModel.links::cancelCreate,
+        )
+        null -> Unit
     }
 }
 
@@ -1309,6 +1347,19 @@ private fun TransactionRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("tx-mirror-${transaction.id}"),
+                    )
+                }
+                // Every Recurring definition the Transaction pays, in the
+                // order of its links (web ADR-0041).
+                val linked = linkedDefinitionNames(transaction, state.recurringCosts, state.recurringIncomes)
+                if (linked.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.transactions_row_links, linked.joinToString(", ")),
+                        fontSize = 12.sp,
+                        color = Slate500,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("tx-links-${transaction.id}"),
                     )
                 }
                 // On either half, a correction of mine the other person has

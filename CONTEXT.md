@@ -49,7 +49,7 @@ A Transaction that increases a Wallet's balance — money comes into the user's 
 _Avoid_: earning, incoming, deposit
 
 **Transfer**:
-A Transaction that moves money from a Source Wallet to a Destination Wallet. Net Worth never changes, it never carries a Category, and the source and destination must be different Wallets — when the pair is exactly one own (non-Contact) Wallet and one Contact Wallet, it may also carry the matching-direction recurring link: from a Contact Wallet one links a Recurring Income, to a Contact Wallet one links a Recurring Cost (ADR-0027).
+A Transaction that moves money from a Source Wallet to a Destination Wallet. Net Worth never changes, it never carries a Category, and the source and destination must be different Wallets — when the pair is exactly one own (non-Contact) Wallet and one Contact Wallet, it may also carry Recurring links of the matching direction: from a Contact Wallet they pay Recurring Income Occurrences, to a Contact Wallet they pay Recurring Cost Occurrences (ADR-0027).
 _Avoid_: internal transfer, move
 
 **Shared Expense**:
@@ -59,6 +59,10 @@ _Avoid_: expense (alone), group expense, split, bill, shared transaction
 **Share**:
 The euro amount of a Shared Expense that one person consumed. The Shares of a Shared Expense always sum exactly to its amount; they are either equal — floored to the cent, the leftover cents one each in the order the form lists the people, the user first — or typed one by one ("By amount"), the user being one of the people exactly when their own Share is filled in. What someone owes for a Share, they owe to whoever paid. In Italian the term is "Quota".
 _Avoid_: quota (in English), portion, split, part
+
+**Recurring link**:
+The tie between one Transaction and one Occurrence it pays. A Transaction may carry several, all of one kind — an Expense or a Transfer to a Contact Wallet pays Recurring Cost Occurrences, an Income or a Transfer from a Contact Wallet pays Recurring Income Occurrences — and they may pay Occurrences of different definitions or several Occurrences of the same one. An Occurrence is paid by at most one Recurring link. A link carries no amount: the Transaction's amount is never divided among the Occurrences it pays, nor checked against theirs.
+_Avoid_: recurring reference, payment allocation, split
 
 **Recurring Cost**:
 A definition of a cost expected to repeat at a fixed interval (every N days, weeks, months, or years), with a name and a fixed amount. It produces derived Occurrences; each payment is still recorded by hand as a linked Expense — or, when the payee is tracked as a Contact Wallet, as a linked Transfer to that Wallet (ADR-0027) — whose Wallet and Category are chosen at Transaction creation time; the definition itself never carries them. The app never creates Transactions on its own.
@@ -105,7 +109,7 @@ What a month's Budget left over: the Monthly Spendable minus all of that month's
 _Avoid_: savings (alone), net, cash flow, profit, loss (as a separate thing), savings rate
 
 **Discretionary Expense**:
-An Expense that does not pay a Recurring Cost Occurrence — i.e. it is not linked to a Recurring Cost. The only thing that drains Spendable Today.
+An Expense that does not pay a Recurring Cost Occurrence — i.e. it carries no Recurring link. An Expense with at least one Recurring link is not Discretionary for its whole amount, whatever that amount is. The only thing that drains Spendable Today.
 _Avoid_: free spending, unlinked expense, fun spending
 
 **Category**:
@@ -235,7 +239,7 @@ _Avoid_: language setting, regional format, i18n setting
 - The ledger can be filtered by Transaction type — Expense, Income, Transfer or Opening Balance; none chosen shows every type — and by Category, where the choice is every Category, one Category, or Uncategorized. The two never contradict each other: a chosen type leaves only the Categories of that type to choose from, and none at all for Transfer and Opening Balance; a chosen Category leaves only its own type to choose from, and Uncategorized only Expense and Income.
 - Transaction dates are stored as UTC timestamps; months and years for reporting are bucketed in Europe/Rome, the app's single fixed timezone.
 - Recurring Costs and Recurring Incomes carry no Wallet and no Category: the Wallet and Category of a linked Transaction are chosen at Transaction creation time.
-- An Expense links to at most one Recurring Cost; linking pays exactly one Occurrence, the oldest Unpaid one — never a Skipped one; un-skipping comes first — pinned at link time and never reassigned by later date edits. Unlinking or deleting the Expense frees the Occurrence. An Income links to at most one Recurring Income under the same contract. A Transfer links under the same contract only when its legs are exactly one own Wallet and one Contact Wallet, and the direction picks the kind: from a Contact Wallet a Recurring Income (money in), to a Contact Wallet a Recurring Cost (money out). Own↔own and Contact↔Contact Transfers never qualify, and an edit that would leave a link on a no-longer-qualifying Transfer is rejected with a rule error naming the problem — never silently severed; unlinking always succeeds (ADR-0027).
+- A Transaction may carry several Recurring links, each paying exactly one Occurrence: the oldest Unpaid one of its definition at link time — never a Skipped one; un-skipping comes first — pinned then and never reassigned by later date edits. Links made in one save resolve in the order listed, so the same definition twice pays its next two Occurrences. An Expense links Recurring Costs, an Income Recurring Incomes. A Transfer links only when its legs are exactly one own Wallet and one Contact Wallet, and the direction picks the kind: from a Contact Wallet Recurring Incomes (money in), to a Contact Wallet Recurring Costs (money out); Own↔own and Contact↔Contact Transfers never carry a link. All the links of one Transaction are that one kind. Removing a link frees its Occurrence alone, deleting the Transaction frees them all, and the links an edit removes are freed before the ones it adds resolve. A save is all or nothing: one link that cannot be made — a frozen or missing definition, the wrong kind, a Transfer that carries none — refuses the whole save with a rule error naming the problem and the definition it is about, and no link is ever severed silently (ADR-0027, ADR-0041). In an edit, the links the save keeps stay first and in their order, the ones it adds follow.
 - Recurring Cost names are unique per Account, case-insensitively; Recurring Income names are unique the same way.
 - A frozen Recurring definition with no linked Transaction can be deleted; one with any linked Transaction stays frozen, and a delete never severs a link. An active definition is never deleted: freeze first.
 - Deleting a Wallet or a Recurring definition is a single tap followed by an Undo window, like deleting a Transaction: Undo brings back the same entity, still frozen; it fails only when its name was taken in the meantime. One Undo stack serves every kind, on every tab.

@@ -24,13 +24,17 @@ enum class IntervalUnit {
 }
 
 /**
- * The two fields the Recurring screen's one order and its Due Month
- * sections read (web issue #134): the date of the oldest Unpaid, un-Skipped
- * Occurrence, and the name for ties. Both definition DTOs implement it so
- * one ordering and one grouping serve the Costs and the Incomes sides
- * (ADR-0011 leaves the display layer free to share pure logic).
+ * What the two kinds of Recurring definition are read by alike: the date
+ * of the oldest Unpaid, un-Skipped Occurrence and the name, for the
+ * Recurring screen's one order and its Due Month sections (web issue
+ * #134); the id and the frozen flag, for the Transaction form's link rows
+ * (web ADR-0041). Both definition DTOs implement it so one piece of logic
+ * serves the Costs and the Incomes sides (ADR-0011 leaves the display
+ * layer free to share pure logic).
  */
 interface RecurringDefinition {
+    val id: Int
+    val frozen: Boolean
     val next_unpaid_occurrence_date: String?
     val name: String
 }
@@ -87,7 +91,7 @@ data class RecurringOccurrenceUpdateRequest(
  */
 @Serializable
 data class RecurringCostDto(
-    val id: Int,
+    override val id: Int,
     override val name: String,
     val amount: String,
     val interval_value: Int,
@@ -96,7 +100,7 @@ data class RecurringCostDto(
     val next_due_date: String?,
     override val next_unpaid_occurrence_date: String?,
     val backlog_count: Int = 0,
-    val frozen: Boolean = false,
+    override val frozen: Boolean = false,
     /** The day the definition was frozen (web ADR-0028); null while
      * active. Carried so a delete's Undo restores it unchanged. */
     val freeze_date: String? = null,

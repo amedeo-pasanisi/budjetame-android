@@ -3,8 +3,6 @@ package com.budjetame.android.ui.transactions
 import com.budjetame.android.R
 import com.budjetame.android.data.api.CategoryDto
 import com.budjetame.android.data.api.CategoryType
-import com.budjetame.android.data.api.RecurringCostDto
-import com.budjetame.android.data.api.RecurringIncomeDto
 import com.budjetame.android.data.api.TransactionType
 import com.budjetame.android.data.api.WalletDto
 import com.budjetame.android.data.api.WalletType
@@ -63,48 +61,6 @@ const val ADD_WALLET_OPTION = "New wallet…"
 
 /** The inline-create sentinel's label in the Category select (ADR-0013). */
 const val ADD_CATEGORY_OPTION = "New category…"
-
-/**
- * The Occurrence date an Expense form's caption names (web issue #57): the
- * stored pin when the form is editing the very link already on the row — a
- * mere amount or date edit never reassigns the pin — otherwise the picked
- * definition's oldest Unpaid Occurrence, the one a new link would pay at
- * save time. Null when no link is picked or the pick is not in the list.
- */
-fun payingOccurrenceDate(
-    storedLinkId: Int?,
-    storedPin: String?,
-    pickedId: Int?,
-    costs: List<RecurringCostDto>,
-): String? = payingOccurrenceDateOf(storedLinkId, storedPin, pickedId) { id ->
-    costs.find { it.id == id }?.next_unpaid_occurrence_date
-}
-
-/** The same read on the income side (web issue #61), mirroring the cost
- * side: the caption under an Income form's Recurring Income pick names the
- * Occurrence the link pays — the stored pin when editing the very link
- * already on the row, else the picked definition's oldest Unpaid Occurrence. */
-fun payingIncomeOccurrenceDate(
-    storedLinkId: Int?,
-    storedPin: String?,
-    pickedId: Int?,
-    incomes: List<RecurringIncomeDto>,
-): String? = payingOccurrenceDateOf(storedLinkId, storedPin, pickedId) { id ->
-    incomes.find { it.id == id }?.next_unpaid_occurrence_date
-}
-
-/** The one pin-selection rule both captions read (the web form's ternary),
- * parameterized by the list lookup so the two sides cannot drift. */
-private fun payingOccurrenceDateOf(
-    storedLinkId: Int?,
-    storedPin: String?,
-    pickedId: Int?,
-    nextUnpaidOf: (Int) -> String?,
-): String? {
-    val id = pickedId ?: return null
-    if (storedLinkId == id && storedPin != null) return storedPin
-    return nextUnpaidOf(id)
-}
 
 /**
  * Which Wallet field an inline "New wallet…" pick came from (ADR-0013):
@@ -166,6 +122,9 @@ object TransactionFields {
     const val DESTINATION = "destination"
     /** The people a Shared Expense is for (issue #90). */
     const val PEOPLE = "people"
+    /** The Recurring link rows: where a link the server refused is said
+     * (web ADR-0041). */
+    const val LINKS = "links"
 }
 
 /**

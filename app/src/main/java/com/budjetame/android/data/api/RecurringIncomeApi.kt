@@ -35,7 +35,7 @@ import retrofit2.http.Path
  */
 @Serializable
 data class RecurringIncomeDto(
-    val id: Int,
+    override val id: Int,
     override val name: String,
     val amount: String,
     val interval_value: Int,
@@ -44,7 +44,7 @@ data class RecurringIncomeDto(
     val next_due_date: String?,
     override val next_unpaid_occurrence_date: String?,
     val backlog_count: Int = 0,
-    val frozen: Boolean = false,
+    override val frozen: Boolean = false,
     /** The day the definition was frozen (web ADR-0028); null while
      * active. Carried so a delete's Undo restores it unchanged. */
     val freeze_date: String? = null,

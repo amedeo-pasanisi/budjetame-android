@@ -9,6 +9,7 @@
     <string name="transactions_filters">Filters</string>
     <string name="transactions_search_placeholder">Search transactions…</string>
     <string name="transactions_frozen_banner">This wallet is frozen — its history is viewable but read-only.</string>
+    <string name="transactions_row_links">Recurring: %1$s</string>
     <string name="transactions_export_to_excel">Export to Excel</string>
     <string name="transactions_exporting">Exporting…</string>
     <string name="transactions_export_save_error">Could not save the export file.</string>
