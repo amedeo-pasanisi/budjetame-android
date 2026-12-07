@@ -11,6 +11,8 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+## [v1.16.0] — 2026-12-07
+
 ### Added
 
 - **Transactions** — each Recurring link row of the form says the Occurrence it will pay before you save, as on the web app: the same Recurring Cost or Recurring Income picked in several rows shows its consecutive unpaid Occurrences, skipped ones stepped over, and removing a row — or a saved link, whose Occurrence is then free again — updates the rows after it. On a new Transaction, changing the type or the Transfer Wallets so that it pays the other kind of Recurring (or none) clears the rows and says under the field how many links were removed ("2 recurring links were removed: the type or the wallets changed what this transaction can pay."), until a row is picked again; nothing is asked. In English and Italian (#101, web #166).
@@ -411,3 +413,4 @@ build. Release builds talk to the production backend at budjetame.de.
 [v1.13.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.13.0
 [v1.14.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.14.0
 [v1.15.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.15.0
+[v1.16.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.16.0
