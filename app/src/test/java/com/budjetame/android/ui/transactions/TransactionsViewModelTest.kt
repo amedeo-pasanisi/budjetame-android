@@ -103,9 +103,12 @@ import org.junit.Test
 private const val EXPORT_CONTENT_TYPE =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-/** The backend's exact pin-taken detail for an undo (web ADR-0031,
- * services/transactions.py). */
-private const val PIN_TAKEN = "This Occurrence was already paid by another Transaction"
+/** The backend's pin-taken 422 for an undo (web ADR-0031 and ADR-0041,
+ * services/transactions.py `_check_pin_free`): the rule by its code, with
+ * the definition's name and the Occurrence's ISO day as params. */
+private fun pinTaken(noun: String, name: String, date: String): String =
+    """{"detail":"The Occurrence of $date of the recurring $noun \"$name\" was already paid by another Transaction",""" +
+        """"code":"transaction.occurrence_paid","params":{"name":"$name","date":"$date"}}"""
 
 /**
  * The Transactions ledger tested at the single seam (the HTTP API): the
@@ -173,7 +176,8 @@ class TransactionsViewModelTest {
     private var categoryCreateStatus = 201
     private var updateStatus = 200
     private var deleteStatus = 200
-    private var undoStatus = 201
+    /** The body the fake undo refuses with (a 422), or null to restore. */
+    private var undoRefusal: String? = null
     private var exportStatus = 200
     private var createWarning = false
     private var updateWarning = false
@@ -227,7 +231,7 @@ class TransactionsViewModelTest {
         categoryCreateStatus = 201
         updateStatus = 200
         deleteStatus = 200
-        undoStatus = 201
+        undoRefusal = null
         exportStatus = 200
         createWarning = false
         updateWarning = false
@@ -734,12 +738,10 @@ class TransactionsViewModelTest {
     }
 
     /** The fake undo (web ADR-0031): the row comes back under its original
-     * id, date and pin; a rule error answers the backend's pin-taken 422
-     * with its exact detail and re-inserts nothing. */
+     * id and date, with every link on its pin; a rule error answers the
+     * backend's 422 ([undoRefusal]) and re-inserts nothing. */
     private fun undoTransaction(body: String): MockResponse {
-        if (undoStatus != 201) {
-            return jsonResponse(undoStatus, """{"detail":"$PIN_TAKEN"}""")
-        }
+        undoRefusal?.let { return jsonResponse(422, it) }
         val undo = json.decodeFromString<TransactionUndoRequest>(body)
         val restored = TransactionDto(
             id = undo.id,
@@ -756,6 +758,7 @@ class TransactionsViewModelTest {
             longitude = undo.longitude,
             place_name = undo.place_name,
             place_id = undo.place_id,
+            mirror_key = undo.mirror_key,
             created_at = "2026-08-01T10:00:00Z",
         )
         transactionStore.add(restored)
@@ -2894,58 +2897,184 @@ class TransactionsViewModelTest {
     }
 
     @Test
-    fun `a pin-taken undo of a Recurring Cost link shows the server's message and writes nothing else`() = runBlocking {
-        assertPinTakenUndo(
+    fun `Undo sends back every link the deleted row had, in order, each on its Occurrence`() = runBlocking {
+        // One Transfer from a contact that settled two bills, one of them
+        // for two months: three links, two definitions (web #170).
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"), wallet(7, "Chiara", WalletType.CONTACT, "0.00"))
+        val links = listOf(
+            incomeLink(31, 4, "2026-07-01"),
+            incomeLink(32, 9, "2026-07-15"),
+            incomeLink(33, 4, "2026-08-01"),
+        )
+        seedTransactions(
+            transaction(
+                9, TransactionType.TRANSFER, "200.00", "2026-08-03",
+                sourceWalletId = 7, destinationWalletId = 1, description = "Chiara", links = links,
+            ),
+        )
+
+        val (stack, scope) = deleteThroughTheStack(9)
+        stack.undo(stack.state.value.entries.single().key)
+        withTimeout(5_000) { stack.restored.first { it != null } }
+        awaitState { it.transactions.any { t -> t.id == 9 } }
+
+        val body = Json.parseToJsonElement(call("POST", "/api/transactions/undo").body).jsonObject
+        assertEquals(
+            """[{"id":31,"kind":"income","definition_id":4,"occurrence_date":"2026-07-01"},""" +
+                """{"id":32,"kind":"income","definition_id":9,"occurrence_date":"2026-07-15"},""" +
+                """{"id":33,"kind":"income","definition_id":4,"occurrence_date":"2026-08-01"}]""",
+            body["links"].toString(),
+        )
+        // Exactly the keys the backend's TransactionUndoRequest takes.
+        assertEquals(
+            setOf("id", "type", "amount", "date", "source_wallet_id", "destination_wallet_id", "links", "description"),
+            body.keys,
+        )
+        assertEquals(links, viewModel.uiState.value.transactions.first { it.id == 9 }.links)
+        assertEquals(links, (stack.restored.value?.entity as DeletedEntity.Transaction).row.links)
+        scope.cancel()
+    }
+
+    @Test
+    fun `Undo of a Transaction that paid nothing recurring sends no link`() = runBlocking {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"))
+        seedTransactions(transaction(9, TransactionType.EXPENSE, "5.00", "2026-08-01", walletId = 1))
+
+        val (stack, scope) = deleteThroughTheStack(9)
+        stack.undo(stack.state.value.entries.single().key)
+        withTimeout(5_000) { stack.restored.first { it != null } }
+
+        val body = Json.parseToJsonElement(call("POST", "/api/transactions/undo").body).jsonObject
+        assertEquals(setOf("id", "type", "amount", "date", "wallet_id"), body.keys)
+        assertTrue((stack.restored.value?.entity as DeletedEntity.Transaction).row.links.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun `Undo of a mirrored Transaction sends its pair key along with every link`() = runBlocking {
+        seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"), wallet(7, "Chiara", WalletType.CONTACT, "0.00"))
+        val pairKey = "0f3c9a7e5b1d4c2a8e6f0b9d7c5a3e1f"
+        seedTransactions(
+            transaction(
+                9, TransactionType.TRANSFER, "80.00", "2026-08-03",
+                sourceWalletId = 1, destinationWalletId = 7,
+                links = listOf(costLink(51, 3, "2026-07-01"), costLink(52, 5, "2026-07-10")),
+            ).copy(mirror_role = "origin", mirror_state = "approved", mirror_key = pairKey),
+        )
+
+        val (stack, scope) = deleteThroughTheStack(9)
+        stack.undo(stack.state.value.entries.single().key)
+        withTimeout(5_000) { stack.restored.first { it != null } }
+
+        val body = Json.parseToJsonElement(call("POST", "/api/transactions/undo").body).jsonObject
+        assertEquals("\"$pairKey\"", body["mirror_key"].toString())
+        assertEquals(
+            """[{"id":51,"kind":"cost","definition_id":3,"occurrence_date":"2026-07-01"},""" +
+                """{"id":52,"kind":"cost","definition_id":5,"occurrence_date":"2026-07-10"}]""",
+            body["links"].toString(),
+        )
+        // The request forbids what only the response carries.
+        assertEquals(
+            setOf("id", "type", "amount", "date", "source_wallet_id", "destination_wallet_id", "links", "mirror_key"),
+            body.keys,
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun `a pin-taken undo of a Recurring Cost link says which Occurrence and writes nothing else`() = runBlocking {
+        assertRefusedUndo(
             transaction(
                 1, TransactionType.EXPENSE, "30.00", "2026-08-03",
                 walletId = 1, recurringCostId = 3, occurrenceDate = "2026-08-01",
             ),
-            expected = costLink(11, 3, "2026-08-01"),
+            refusal = pinTaken("cost", "Gym", "2026-08-01"),
+            says = "The occurrence of 2026-08-01 of “Gym” was already paid by another transaction.",
         )
     }
 
     @Test
-    fun `a pin-taken undo of a Recurring Income link shows the server's message and writes nothing else`() = runBlocking {
-        assertPinTakenUndo(
+    fun `a pin-taken undo of a Recurring Income link says which Occurrence and writes nothing else`() = runBlocking {
+        assertRefusedUndo(
             transaction(
                 1, TransactionType.INCOME, "1500.00", "2026-08-03",
                 walletId = 1, recurringIncomeId = 4, occurrenceDate = "2026-08-01",
             ),
-            expected = incomeLink(12, 4, "2026-08-01"),
+            refusal = pinTaken("income", "Salary", "2026-08-01"),
+            says = "The occurrence of 2026-08-01 of “Salary” was already paid by another transaction.",
         )
     }
 
-    /** Delete [held], then undo it against the server's pin-taken 422
-     * (web ADR-0031, ticket #61): the entry shows the backend's message
-     * verbatim, nothing is restored, the row stays deleted, and the undo
-     * POST is the only write — the client never re-links elsewhere. */
-    private suspend fun assertPinTakenUndo(held: TransactionDto, expected: RecurringLinkDto) {
+    @Test
+    fun `when one of several Occurrences was paid meanwhile the undo fails as a whole`() = runBlocking {
+        // "Gas" of 15 July was paid by another Transaction in the window:
+        // neither it nor the two "Internet" links come back (web #170).
+        assertRefusedUndo(
+            transaction(
+                1, TransactionType.EXPENSE, "200.00", "2026-08-03", walletId = 1,
+                links = listOf(
+                    costLink(31, 4, "2026-07-01"),
+                    costLink(32, 9, "2026-07-15"),
+                    costLink(33, 4, "2026-08-01"),
+                ),
+            ),
+            refusal = pinTaken("cost", "Gas", "2026-07-15"),
+            says = "The occurrence of 2026-07-15 of “Gas” was already paid by another transaction.",
+        )
+    }
+
+    @Test
+    fun `a refused undo that names no rule still shows the server's message`() = runBlocking {
+        assertRefusedUndo(
+            transaction(
+                1, TransactionType.EXPENSE, "30.00", "2026-08-03",
+                walletId = 1, recurringCostId = 3, occurrenceDate = "2026-08-01",
+            ),
+            refusal = """{"detail":"Something the phone has no words for"}""",
+            says = "Something the phone has no words for",
+        )
+    }
+
+    /** Delete [held], then undo it against the server's 422 [refusal]
+     * (web ADR-0031, tickets #61 and #103): the entry [says] the rule,
+     * nothing is restored, the row stays deleted, and the undo POST —
+     * carrying every link — is the only write: the client never re-links
+     * elsewhere, nor tries again with fewer links. */
+    private suspend fun assertRefusedUndo(held: TransactionDto, refusal: String, says: String) {
         seedWallets(wallet(1, "Cash", WalletType.CASH, "100.00"))
         seedTransactions(held)
-        undoStatus = 422
-        val scope = CoroutineScope(mainRule.dispatcher)
-        lateinit var stack: UndoStack
-        createViewModel(undo = { stack.pushDeleted(it) })
-        stack = UndoStack(scope, System::currentTimeMillis, undoReplayer(transactionsRepository, walletsRepository, recurringCostsRepository, recurringIncomesRepository))
-        awaitLoaded()
-
-        viewModel.openEdit(viewModel.uiState.value.transactions.first { it.id == held.id })
-        viewModel.onDeleteTap()
-        awaitState { it.modal == null && !it.transactions.any { t -> t.id == held.id } }
+        undoRefusal = refusal
+        val (stack, scope) = deleteThroughTheStack(held.id)
         val callsBeforeUndo = calls.size
 
         stack.undo(stack.state.value.entries.single().key)
         withTimeout(5_000) { stack.state.first { s -> s.entries.single().error != null } }
 
-        assertEquals(PIN_TAKEN, stack.state.value.entries.single().error?.english())
+        assertEquals(says, stack.state.value.entries.single().error?.english())
         assertNull(stack.restored.value)
         assertFalse(transactionStore.any { it.id == held.id })
         assertFalse(viewModel.uiState.value.transactions.any { it.id == held.id })
         val writesAfterUndo = calls.toList().drop(callsBeforeUndo).filter { it.method != "GET" }
         assertEquals(listOf("POST /api/transactions/undo"), writesAfterUndo.map { "${it.method} ${it.path}" })
         val undo = json.decodeFromString<TransactionUndoRequest>(writesAfterUndo.single().body)
-        assertEquals(listOf(expected), undo.links)
+        assertEquals(held.links, undo.links)
         scope.cancel()
+    }
+
+    /** A ViewModel wired to a real Undo stack, with the seeded Transaction
+     * [id] deleted from its form: the stack holds its one entry. Cancel
+     * the returned scope when done. */
+    private suspend fun deleteThroughTheStack(id: Int): Pair<UndoStack, CoroutineScope> {
+        val scope = CoroutineScope(mainRule.dispatcher)
+        lateinit var stack: UndoStack
+        createViewModel(undo = { stack.pushDeleted(it) })
+        stack = UndoStack(scope, System::currentTimeMillis, undoReplayer(transactionsRepository, walletsRepository, recurringCostsRepository, recurringIncomesRepository))
+        awaitLoaded()
+
+        viewModel.openEdit(viewModel.uiState.value.transactions.first { it.id == id })
+        viewModel.onDeleteTap()
+        awaitState { it.modal == null && !it.transactions.any { t -> t.id == id } }
+        return stack to scope
     }
 
     @Test
