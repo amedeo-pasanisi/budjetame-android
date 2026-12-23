@@ -2,11 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- The Transaction form's GPS pick and first-save prefill (ticket #29):
-         fine location is what "Use my location" asks for; coarse is enough
-         for the network fix and is granted alongside on older Android. The
-         runtime prompt is requested only on a user save or a GPS press. -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- The Transaction form's "Use my location" pick (ticket #29): coarse
+         location only, read from the network provider — a Transaction's
+         spot needs no precise fix, and Play's Minimum Scope Location policy
+         (ticket #104) enforces on ACCESS_FINE_LOCATION from 2027-01-27. The
+         runtime prompt is requested only on a GPS press. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The Assistant's Dictation (ticket #69): the speech recognizer
          listens through the microphone. The runtime prompt is asked when the

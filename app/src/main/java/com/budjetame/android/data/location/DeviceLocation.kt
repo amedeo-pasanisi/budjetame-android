@@ -18,16 +18,18 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 
 /**
- * The device's GPS position (ticket #29), the client-side counterpart of the
- * web form's `navigator.geolocation`: the Transaction form's "Use my
- * location" pick and its first-save prefill. The interface is UI-free — the
- * permission *prompt* is a screen concern (the ViewModel asks through a
- * state flag and the screen bridges it to the system dialog, reporting the
- * answer back).
+ * The device's position (ticket #29), the client-side counterpart of the
+ * web form's `navigator.geolocation` with `enableHighAccuracy: false`: the
+ * Transaction form's "Use my location" pick. Coarse location only (ticket
+ * #104): the app declares no `ACCESS_FINE_LOCATION`, as Play's Minimum
+ * Scope Location policy asks of an app whose core function is not precise
+ * location. The interface is UI-free — the permission *prompt* is a screen
+ * concern (the ViewModel asks through a state flag and the screen bridges
+ * it to the system dialog, reporting the answer back).
  */
 interface DeviceLocation {
-    /** True when the app already holds a location permission (fine or
-     * coarse) — no prompt needed. */
+    /** True when the app already holds the coarse location permission — no
+     * prompt needed. */
     fun permissionGranted(): Boolean
 
     /**
@@ -39,9 +41,8 @@ interface DeviceLocation {
 }
 
 /**
- * The LocationManager-backed DeviceLocation: fine permission reads the GPS
- * provider first, then the network provider; coarse-only falls back to the
- * network provider directly. One fix attempt per provider, ~10 seconds each
+ * The LocationManager-backed DeviceLocation: one fix attempt from the
+ * network provider (the only one a coarse permission may read), ~10 seconds
  * like the web's getCurrentPosition timeout. The single-update legacy path
  * (API < 30) is deprecated but still the pre-Android-11 way to ask for a
  * fresh fix.
@@ -53,8 +54,7 @@ class AndroidDeviceLocation(context: Context) : DeviceLocation {
         appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
     override fun permissionGranted(): Boolean =
-        hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
-            hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
 
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(appContext, permission) ==
@@ -63,18 +63,10 @@ class AndroidDeviceLocation(context: Context) : DeviceLocation {
     override suspend fun currentPosition(): LatLng? {
         val locationManager = manager ?: return null
         if (!permissionGranted()) return null
-        val fine = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-        val providers = if (fine) {
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        } else {
-            listOf(LocationManager.NETWORK_PROVIDER)
-        }
-        for (provider in providers) {
-            if (locationManager.getProvider(provider) == null) continue
-            val fix = oneShotFix(locationManager, provider) ?: continue
-            return LatLng(fix.latitude, fix.longitude)
-        }
-        return null
+        val provider = LocationManager.NETWORK_PROVIDER
+        if (locationManager.getProvider(provider) == null) return null
+        val fix = oneShotFix(locationManager, provider) ?: return null
+        return LatLng(fix.latitude, fix.longitude)
     }
 
     /** One fresh fix from `provider`, ~10s to answer (the web's timeout). */

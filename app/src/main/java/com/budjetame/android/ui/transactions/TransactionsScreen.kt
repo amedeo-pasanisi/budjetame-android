@@ -206,17 +206,17 @@ fun TransactionsScreen(
     }
 
     // The location-permission prompt (ticket #29): the ViewModel raises the
-    // modal's requestingLocationPermission flag when a GPS flow needs the
-    // platform permission ("Use my location" or the first save of a new
-    // Transaction); this launcher shows the one-time system dialog and
-    // reports the answer back so the flow continues.
+    // modal's requestingLocationPermission flag when "Use my location"
+    // needs the platform permission; this launcher shows the one-time system
+    // dialog and reports the answer back so the flow continues. Coarse only
+    // (ticket #104): the manifest declares no ACCESS_FINE_LOCATION.
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted -> viewModel.onLocationPermissionResult(granted) }
     val askingLocationPermission = state.modal?.requestingLocationPermission == true
     LaunchedEffect(askingLocationPermission) {
         if (askingLocationPermission) {
-            permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
     }
 
