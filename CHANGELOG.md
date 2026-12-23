@@ -11,6 +11,12 @@ when it lands, `[Unreleased]` becomes `[v1.0.0]`.
 
 ## [Unreleased]
 
+## [v1.17.0] — 2026-12-23
+
+### Changed
+
+- **Transactions** — "Use my location" asks for approximate location only, no longer precise location: the Android permission dialog offers one choice, the spot comes from the network fix (Wi-Fi and cell, a few hundred metres), and the app declares no precise-location permission at all, as Google Play's Minimum Scope Location policy asks of an app that does not need it. Whoever had already granted precise location keeps attaching spots as before; the fix is just less exact. The web app has asked for low accuracy all along (#104).
+
 ## [v1.16.0] — 2026-12-07
 
 ### Added
@@ -414,3 +420,4 @@ build. Release builds talk to the production backend at budjetame.de.
 [v1.14.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.14.0
 [v1.15.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.15.0
 [v1.16.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.16.0
+[v1.17.0]: https://github.com/amedeo-pasanisi/budjetame-android/releases/tag/v1.17.0
